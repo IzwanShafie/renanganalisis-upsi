@@ -1,5 +1,8 @@
 {
   "name": "renanganalisis-netlify",
   "private": true,
-  "type": "module"
+  "type": "module",
+  "dependencies": {
+    "@netlify/blobs": "11.1.9"
+  }
 }

@@ -23,3 +23,4 @@ Rekod dan video kekal dalam pelayar asal. Gunakan Sandarkan rekod pada domain la
 Rujukan Netlify
 https://docs.netlify.com/api-and-cli-guides/cli-guides/get-started-with-cli/
 https://docs.netlify.com/build/functions/get-started/
+Kemas kini analisis latar belakang: muat naik public, netlify, lib, package.json, package-lock.json dan netlify.toml. Netlify memasang @netlify/blobs semasa deploy. Gunakan pelan Netlify yang menyokong Background Functions dan Netlify Blobs. Buka halaman sepanjang analisis. Bingkai dikecilkan untuk memenuhi had penghantaran. Fungsi bersih memadam hasil sementara yang luput setiap jam.
