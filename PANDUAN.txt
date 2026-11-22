@@ -1,0 +1,25 @@
+RenangAnalisis untuk Netlify
+
+Ekstrak ZIP sebelum memulakan. Folder public mengandungi aplikasi siap guna, termasuk rubrik, gaya, ikon dan manifest PWA.
+
+1. Muat naik paling mudah untuk penilaian manual
+Buka https://app.netlify.com/drop dan seret folder public. Buka pautan HTTPS yang diberikan. Rakaman, semakan rubrik, simpanan setempat, laporan dan eksport tersedia. Kaedah ini menerbitkan fail statik sahaja. Untuk analisis AI, gunakan kaedah 2.
+
+2. Terbitkan aplikasi bersama fungsi AI
+Pilihan tanpa terminal: muat naik keseluruhan kandungan ZIP yang telah diekstrak ke repositori GitHub milik anda. Pastikan netlify.toml berada di aras teratas repositori. Dalam Netlify, pilih Import an existing project, sambungkan repositori tersebut, kosongkan Build command dan gunakan public sebagai Publish directory. Netlify membaca lokasi fungsi daripada netlify.toml.
+Pilihan terminal: dengan Node.js LTS dan npm tersedia, buka terminal dalam folder yang mengandungi netlify.toml. Jalankan npx netlify-cli login, kemudian npx netlify-cli deploy --prod. Pilih projek Netlify yang dikehendaki. Fail konfigurasi menetapkan direktori penerbitan dan fungsi.
+
+3. Aktifkan Gemini
+Dalam tetapan projek Netlify, buka Environment variables. Tambah GEMINI_API_KEY sebagai nilai rahsia yang boleh dicapai oleh Functions dalam konteks Production. GEMINI_MODEL ialah pilihan untuk menetapkan model Gemini yang menyokong input imej dan keluaran JSON serta tersedia untuk akaun anda. Terbitkan semula projek selepas mengubah tetapan. Kunci API perlu dimasukkan hanya di pelayan.
+Jika aplikasi hanya untuk pensyarah, semak kawalan akses projek Netlify sebelum mengaktifkan kunci. Tetapan akses peribadi pada hos asal tidak berpindah ke Netlify.
+
+4. Semak pemasangan
+Buka /api/status pada domain Netlify anda. Untuk pemasangan dengan fungsi, configured bernilai true apabila kunci dipasang. Uji analisis dengan klip yang dibenarkan. Sambungan sebenar disahkan apabila cadangan dipaparkan dalam aplikasi.
+Untuk ujian manual, masukkan maklumat contoh, pilih video, pilih status ujian dan Nilai secara manual. Simpan sebagai draf dan semak halaman Rekod.
+
+5. Rekod pada domain baharu
+Rekod dan video kekal dalam pelayar asal. Gunakan Sandarkan rekod pada domain lama dan Pulihkan rekod pada domain Netlify. Sandaran JSON mengandungi keputusan dan ulasan sahaja. Jika perlu, sediakan salinan video asal secara berasingan.
+
+Rujukan Netlify
+https://docs.netlify.com/api-and-cli-guides/cli-guides/get-started-with-cli/
+https://docs.netlify.com/build/functions/get-started/
