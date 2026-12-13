@@ -1,4 +1,4 @@
-import {initCV,colour,angles,labels,measure} from './ukuran.js?v=91';
+import {initCV,colour,angles,labels,measure} from './ukuran.js?v=92';
 const links=[[0,11],[0,12],[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24],[23,25],[25,27],[27,31],[24,26],[26,28],[28,32]];
 const joints=new Set(links.flat());
 let modelPromise, lastTime=0;
@@ -68,6 +68,67 @@ export function choose(list,prev,t){
   const speed=k=>Math.max(-.32,Math.min(.32,.7*(prev['v'+k]||0)+.3*(p[k]-prev[k])/(dt||1)));
   return {...p,ref,t,vx:speed('x'),vy:speed('y')};
 }
+// Reconnect only after three independent observations. Never bridge a crossing.
+function reconnect(list,last,t){
+  const dt=t-last.t;
+  if(list.length!==1||Math.abs(dt)>3.5)return null;
+  const p=list[0],ratio=p.size/last.size;
+  const ref=last.ref||last.tone;
+  if(ratio<.72||ratio>1.38||!ref||!p.tone)return null;
+  if(Math.hypot(...ref.map((x,i)=>x-p.tone[i]))>33)return null;
+  const expected={x:last.x+(last.vx||0)*dt,y:last.y+(last.vy||0)*dt};
+  if(distance(p,expected)>Math.min(.13,.035+.055*Math.abs(dt)))return null;
+  const shared=[11,12,23,24].filter(i=>p.body[i]&&last.body[i]);
+  if(shared.length<3)return null;
+  const drift=shared.reduce((s,i)=>s+Math.hypot(
+    (p.body[i][0]-p.x)/p.size-(last.body[i][0]-last.x)/last.size,
+    (p.body[i][1]-p.y)/p.size-(last.body[i][1]-last.y)/last.size),0)/shared.length;
+  if(drift>.24)return null;
+  return {...p,t,ref}
+}
+function overlap(list,prev){
+  return list.filter(p=>distance(p,prev)<.05+.55*prev.size).length>1
+}
+export function follow(all,i,p,direction){
+  let prev=p,pending=[];
+  for(let j=i+direction;all[j]&&!Object.keys(all[j].skeleton).length;j+=direction){
+    const f=all[j];
+    if(overlap(f.list,prev)||Math.abs(f.t-prev.t)>3.5)break;
+    const match=choose(f.list,prev,f.t);
+    if(match){prev=match;f.skeleton=match.body;pending=[];continue}
+    if(f.list.length>1)break;
+    let candidate=reconnect(f.list,prev,f.t);
+    if(!candidate){pending=[];continue}
+    if(pending.length){
+      const last=pending.at(-1).candidate;
+      if(f.t===last.t)continue;
+      const step=choose(f.list,last,f.t);
+      if(!step)pending=[];else candidate=step;
+    }
+    pending.push({f,candidate});
+    if(pending.length>=3){
+      for(const item of pending)item.f.skeleton=item.candidate.body;
+      prev=candidate;pending=[];
+    }
+  }
+}
+// A dashed torso marker is for playback only. No synthetic joints enter analysis.
+export function guide(all){
+  let a=-1;
+  for(let i=0;i<all.length;i++){
+    if(!Object.keys(all[i].skeleton).length)continue;
+    const l=all[a],r=all[i];
+    if(a>=0&&i>a+1&&r.t>l.t&&r.t-l.t<=.5&&all.slice(a+1,i).every(f=>!f.list.length)){
+      const keys=[11,12,23,24].filter(k=>l.skeleton[k]&&r.skeleton[k]);
+      if(keys.length>=2){
+        const centers=[l,r].map(f=>[0,1].map(j=>keys.reduce((s,k)=>s+f.skeleton[k][j],0)/keys.length));
+        if(Math.hypot(...centers[0].map((x,j)=>x-centers[1][j]))<.095)
+          for(let m=a+1;m<i;m++)all[m].guide=centers[0].map((x,j)=>x+(centers[1][j]-x)*(all[m].t-l.t)/(r.t-l.t));
+      }
+    }
+    a=i;
+  }
+}
 function lockError(message){return Object.assign(Error(message),{lock:true})}
 function mark(canvas,body){
   const ctx=canvas.getContext('2d');
@@ -136,17 +197,9 @@ export async function scanSource(file,notify,sink,width,height,duration,sampled=
     }
     for(const {i,p} of seeds){
       all[i].skeleton=p.body;
-      for(const direction of [-1,1]){
-        let prev=p;
-        for(let j=i+direction;all[j]&&!Object.keys(all[j].skeleton).length;j+=direction){
-          const f=all[j];
-          if(Math.abs(f.t-prev.t)>.55)break;
-          if(f.list.filter(p=>distance(p,prev)<.05+.55*prev.size).length>1)break;
-          const match=choose(f.list,prev,f.t);
-          if(match){prev=match;f.skeleton=match.body}
-        }
-      }
+      for(const direction of [-1,1])follow(all,i,p,direction);
     }
+    guide(all);
     for(const frame of all)delete frame.list;
     const motion=measure(all,width,height,opencv);
     scans.set(file,all);
@@ -189,7 +242,7 @@ export function controls(video,file){
   let active=false,engine,raf,previous=-1;
   const getFile=()=>typeof file==='function'?file():file;
 
-  let prev=null,blocked=false;
+  let prev=null,blocked=false,pending=[];
   function cancelPick(){layer.style.pointerEvents='none';pick.textContent='Pilih perenang'}
   pick.onclick=async()=>{
     if(layer.style.pointerEvents==='auto'){cancelPick();note.textContent='';return}
@@ -211,7 +264,7 @@ export function controls(video,file){
     const list=candidates(engine,video).filter(p=>distance(p,{x,y})<Math.max(.055,p.size*.75));
     if(list.length!==1){note.textContent='Sasaran kurang jelas. Sentuh lebih dekat pada dada atau pilih bingkai lain.';return}
     const f=getFile(),t=video.currentTime;
-    prev={...list[0],t};blocked=false;
+    pending=[];prev={...list[0],t};blocked=false;
     targets.set(f,[...(targets.get(f)||[]).filter(a=>!a.auto).filter(a=>Math.abs(a.t-t)>.05),prev]);
     scans.delete(f);cancelPick();previous=-1;draw();
   };
@@ -221,23 +274,36 @@ export function controls(video,file){
     if(t===previous)return;
     previous=t;
     const data=scans.get(getFile());
-    let skeleton;
+    let skeleton,hint;
     if(data){
       let lo=0,hi=data.length-1;
       while(lo<hi){
         const mid=(lo+hi+1)>>1;
         if(data[mid].t<=t)lo=mid;else hi=mid-1;
       }
-      skeleton=Math.abs(data[lo].t-t)<.25?data[lo].skeleton:{};
+      const f=data[lo],fresh=Math.abs(f.t-t)<.25;
+      skeleton=fresh?f.skeleton:{};
+      if(fresh)hint=f.guide;
     }else{
       const list=candidates(engine,video),anchors=targets.get(getFile())||[];
       const anchor=anchors.find(a=>Math.abs(t-a.t)<.09);
-      if(anchor){prev=anchor;blocked=false}
+      if(anchor){prev=anchor;blocked=false;pending=[]}
       if(!prev&&anchors.length)prev=anchors.reduce((a,b)=>Math.abs(a.t-t)<Math.abs(b.t-t)?a:b);
       if(!prev&&list.length>1||prev&&list.filter(p=>distance(p,prev)<.05+.55*prev.size).length>1)blocked=true;
-      const match=blocked?null:choose(list,prev,t);
+      let match=blocked?null:choose(list,prev,t);
+      if(!match&&prev&&!blocked){
+        if(list.length>1)blocked=true;
+        const probe=reconnect(list,prev,t);
+        if(!probe)pending=[];
+        else{
+          const last=pending.at(-1);
+          if(last&&(t<last.t||!choose(list,last,t)))pending=[];
+          if(!last||Math.abs(last.t-t)>.02)pending.push(probe);
+          if(pending.length>=3)match=probe;
+        }
+      }
       if(match){
-        prev=match;
+        pending=[];prev=match;
         if(!anchors.length)targets.set(getFile(),[{...match,auto:true}]);
       }
       skeleton=match?.body||{};
@@ -258,6 +324,11 @@ export function controls(video,file){
     for(const p of Object.values(skeleton)){
       ctx.beginPath();ctx.arc(...xy(p),ctx.lineWidth*1.6,0,2*Math.PI);ctx.fill();
     }
+    if(hint){
+      ctx.save();ctx.strokeStyle='#ffca39';ctx.setLineDash([w/80,w/100]);ctx.beginPath();
+      ctx.arc(...xy(hint),Math.min(w,h)*.08,0,2*Math.PI);ctx.stroke();ctx.restore();
+      note.textContent='Bulatan putus-putus ialah anggaran posisi sahaja. Tiada ukuran sendi.';return
+    }
     note.textContent=Object.keys(skeleton).length<4?'Jejak terhenti. Jeda dan pilih semula perenang yang sama.':'Titik kuning menunjukkan anggaran kedudukan sendi. Semak pada video asal.';
   }
   function tick(){
@@ -266,7 +337,7 @@ export function controls(video,file){
     if(!video.paused&&!video.ended)raf=requestAnimationFrame(tick);
   }
   function off(){
-    values.textContent='';cancelPick();prev=null;blocked=false;active=false;previous=-1;cancelAnimationFrame(raf);
+    pending=[];values.textContent='';cancelPick();prev=null;blocked=false;active=false;previous=-1;cancelAnimationFrame(raf);
     ctx.clearRect(0,0,layer.width,layer.height);
     toggle.textContent='Jejak badan';toggle.setAttribute('aria-pressed','false');note.textContent='';
   }

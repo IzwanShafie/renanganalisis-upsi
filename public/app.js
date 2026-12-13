@@ -1,5 +1,5 @@
-import {chart} from './ukuran.js?v=91';
-import {scan,controls,hasTarget,scanSource} from './gerakan.js?v=91';
+import {chart} from './ukuran.js?v=92';
+import {scan,controls,hasTarget,scanSource} from './gerakan.js?v=92';
 import {analisisLatar} from './analisis-latar.js';
 import {rubric,names,scores,empty} from './rubric.js';
 const $=id=>document.getElementById(id), esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),time=n=>Math.floor(n/60)+':'+String(Math.floor(n%60)).padStart(2,'0');
