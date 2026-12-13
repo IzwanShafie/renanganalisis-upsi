@@ -55,10 +55,36 @@ function coaching(x){
  }
  return blocks.length?'<section class="coach"><small>MAKLUM BALAS PELAJAR</small><h3>Fokus sesi seterusnya</h3><p>Contoh daripada semakan pensyarah setakat ini. Gerakan yang terlindung tidak termasuk dalam kiraan ini.</p>'+blocks.join('')+'</section>':'';
 }
+function suggestions(x){
+ if(!x.fromAI||x.method!==10)return null;
+ const valid=v=>v===0||v===1;
+ const ai=x.criteria.map(c=>c.aiScore);
+ const combined=x.criteria.map(c=>valid(c.score)?c.score:c.aiScore);
+ const count=list=>list.filter(valid).length;
+ const sum=list=>list.filter(v=>v===1).length;
+ const end=scores(x).parts[4];
+ const num=count(combined);
+ const total=num||end!==null?sum(combined)+(end??0):'—';
+ const parts=names.slice(0,4).map((_,i)=>{
+   const group=ai.slice(i*5,i*5+5),n=count(group);
+   return n?'AI '+sum(group)+' / 5'+(n<5?' · '+n+' dinilai':''):'AI · Bukti terhad';
+ });
+ const text=count(ai)?sum(ai)+' markah daripada '+count(ai)+' kriteria yang dinilai AI.':'Tiada kriteria dengan bukti AI yang mencukupi.';
+ const heading=x.finished==='yes'?'Jumlah sementara '+total+' / 25':'Tidak tamat · Tiada jumlah akhir';
+ const status=(20-num?20-num+' kriteria tanpa markah. ':'')+(end===null?'Endurance menunggu semakan.':'Endurance '+end+' / 5.');
+ return {parts,heading,text,status};
+}
 function overview(){
  if($('coach'))$('coach').innerHTML=coaching(r);const card=$('overview');if(!card)return;
  const count=r.criteria.filter(c=>c.score===0||c.score===1).length;
- card.innerHTML='<small>SEMAKAN PENSYARAH</small><h3>'+esc($('total').textContent.split(' · ')[0])+'</h3><p>'+count+' daripada 20 kriteria teknik mempunyai markah pensyarah.</p><div>'+names.map((n,i)=>'<button type="button" data-go="'+i+'">'+n+'<b>'+esc($('score'+i).textContent.split(' · ')[0])+'</b></button>').join('')+'</div><button type="button" data-go="5">Ulasan dan simpan ↓</button>';
+ const ai=suggestions(r);
+ const total=ai?ai.heading:$('total').textContent.split(' · ')[0];
+ card.innerHTML='<small>'+(ai?'CADANGAN AI DAN SEMAKAN PENSYARAH':'SEMAKAN PENSYARAH')+'</small><h3>'+esc(total)+'</h3>'+
+ (ai?'<p>'+esc(ai.text)+' '+esc(ai.status)+'</p><p>Jumlah mengutamakan markah pensyarah dan menggunakan cadangan AI bagi kriteria selebihnya. Tanda — bermaksud markah masih terbuka.</p>':'')+
+ '<p>Pensyarah telah menilai '+count+' daripada 20 kriteria teknik.</p><div>'+names.map((n,i)=>{
+ const label=componentLabel(r,i,scores(r).parts[i]).split(' · ')[0];
+ return '<button type="button" data-go="'+i+'">'+n+(ai&&i<4?'<b>'+esc(ai.parts[i])+'</b>':'')+'<b>'+(ai?'Pensyarah ':'')+esc(label)+'</b></button>'
+ }).join('')+'</div><button type="button" data-go="5">Ulasan dan simpan ↓</button>';
  card.onclick=e=>{const id=e.target.closest('button')?.dataset.go;if(!id)return;const dest=id==='5'?$('summary').parentElement:$('score'+id).closest('details');if(id!=='5')dest.open=true;dest.scrollIntoView({block:'start'})};
 }
 function route(){if(['#semakan','#laporan'].includes(location.hash)){if(!$('review').hidden)return;history.replaceState(null,'','#penilaian')}closeReview();let tab=location.hash.slice(1);if(!['rekod','panduan'].includes(tab))tab='penilaian';for(const n of ['rekod','panduan','penilaian'])$(n).hidden=n!==tab;document.querySelectorAll('nav a').forEach(a=>a.classList.toggle('active',a.hash==='#'+tab));if(tab==='rekod')list().catch(()=>tell('Rekod tidak boleh dibuka. Semak storan pelayar.'))}onhashchange=route;route();
@@ -310,10 +336,12 @@ function refresh(){
   applyReview(r);
   $('comparison').textContent=comparison(r);
  }
- const s=scores(r);s.parts.forEach((x,i)=>$('score'+i).textContent=componentLabel(r,i,x));$('total').textContent=totalLabel(r,true);overview();$('confirm').disabled=r.finished!=='no'&&(s.parts.includes(null)||r.method===10&&!$('whole').checked)}
+ const s=scores(r),ai=suggestions(r);
+ s.parts.forEach((x,i)=>$('score'+i).textContent=(ai&&i<4?ai.parts[i]+' · Pensyarah ':'')+componentLabel(r,i,x));
+ $('total').textContent=ai?ai.heading+' · '+ai.status+' '+(r.criteria.some(c=>c.score===0||c.score===1)?'Pensyarah sahaja · '+totalLabel(r,true):'Cadangan AI belum disahkan.'):totalLabel(r,true);overview();$('confirm').disabled=r.finished!=='no'&&(s.parts.includes(null)||r.method===10&&!$('whole').checked)}
 async function save(final){if(final&&$('confirm').disabled)return;if(final&&r.finished==='yes'&&scores(r).total===null)return;try{const record={...r,whole:!!$('whole')?.checked,updated:Date.now(),status:final?'Disahkan':'Draf'};await transaction(['records','videos'],'readwrite',t=>{t.objectStore('records').put(record);if(blob)t.objectStore('videos').put(blob,r.id)});closeReview();route();reset();location.hash='rekod';await list();tell('Keputusan disimpan pada peranti ini.')}catch{tell('Simpanan gagal. Semak ruang peranti dan cuba semula.')}}
 function reset(){r=newSession();showClip(null);$('details').reset();$('date').value=today();$('finished').value='';$('consent').checked=false;$('capture').hidden=true;hint();buttons('idle')}
-function renderList(){const q=$('search').value.toLowerCase().trim(),rows=entries.filter(x=>[x.name,x.matric,x.group].some(s=>s.toLowerCase().includes(q)));$('records').innerHTML=rows.map(x=>'<div class="record"><strong>'+esc(x.name)+'</strong> · '+esc(x.matric)+'<p>'+esc([x.group,x.date,x.status,totalLabel(x)].join(' · '))+'</p>'+['Semak','Cetak','Padam video','Padam keputusan'].map((s,i)=>'<button class="soft" data-id="'+esc(x.id)+'" data-op="'+i+'">'+s+'</button>').join('')+'</div>').join('')||'<p>Tiada rekod ditemui.</p>'}
+function renderList(){const q=$('search').value.toLowerCase().trim(),rows=entries.filter(x=>[x.name,x.matric,x.group].some(s=>s.toLowerCase().includes(q)));$('records').innerHTML=rows.map(x=>'<div class="record"><strong>'+esc(x.name)+'</strong> · '+esc(x.matric)+'<p>'+esc([x.group,x.date,x.status,x.status==='Draf'&&suggestions(x)?suggestions(x).heading+' · Termasuk cadangan AI':totalLabel(x)].join(' · '))+'</p>'+['Semak','Cetak','Padam video','Padam keputusan'].map((s,i)=>'<button class="soft" data-id="'+esc(x.id)+'" data-op="'+i+'">'+s+'</button>').join('')+'</div>').join('')||'<p>Tiada rekod ditemui.</p>'}
 $('search').oninput=renderList;
 $('records').onclick=async e=>{if(busy){tell('Tunggu analisis selesai dahulu.');return}const {id,op}=e.target.dataset;if(!id)return;const x=entries.find(v=>v.id===id);try{if(op==='2'||op==='3'){if(!confirm(op==='2'?'Padam video sesi ini?':'Padam keputusan dan video sesi ini?'))return;await transaction(['records','videos'],'readwrite',t=>{t.objectStore('videos').delete(id);if(op==='3')t.objectStore('records').delete(id)});await list();tell('Pemadaman selesai.');return}if(op==='1'){report(x);return}if((blob||stream)&&!confirm('Tutup sesi semasa dan buka rekod ini?'))return;reset();r=structuredClone(x);for(const [key] of fields)$(key).value=r[key];$('finished').value=r.finished;hint();showClip(await transaction(['videos'],'readonly',t=>t.objectStore('videos').get(id)));review()}catch{tell('Rekod tidak dapat dibuka. Cuba semula.')}};
 function report(x){const s=scores(x);$('reviewBody').innerHTML='<h1>RenangAnalisis</h1><h2>Laporan individu</h2><p>'+esc([x.name,x.matric,x.group,x.date,x.assessor,x.pool+' m',x.status].join(' · '))+'</p><p>Rubrik draf untuk semakan pensyarah. 1 jika konsisten, 0 jika jelas tidak dipenuhi. Tanda — bermaksud bukti perlu disemak dan tiada markah diberikan. Endurance dikira selepas semakan bilangan berhenti.</p>'+names.map((n,i)=>'<h3>'+n+' · '+componentLabel(x,i,s.parts[i])+'</h3>'+(i<4?rubric[n].map((c,j)=>{const a=x.criteria[i*5+j];return '<p>'+c+' — '+(a.score??'— Semak video')+' '+esc(a.reason)+(a.time!=null?' ('+time(a.time)+')':'')+'</p>'}).join(''):'<p>Berhenti: '+(x.stops??'Belum disemak')+'</p>')+'<p class="prose"><b>Pemerhatian</b> '+esc(x.notes[i]||'—')+'</p><p class="prose"><b>Latihan</b> '+esc(x.drills[i]||'—')+'</p>').join('')+(x.motion?'<p>Anggaran peranti · Kayuhan dikesan '+(x.motion.armSeen?x.motion.strokes.length:'—')+' · Tendangan '+(x.motion.legSeen?x.motion.kicks.length:'—')+' · Jeda untuk semakan '+x.motion.rests.length+' · Bingkai dijejak '+Number(x.motion.seen)+'/'+Number(x.motion.frames)+'</p>':'')+coaching(x)+auditReport(x)+'<strong>'+totalLabel(x)+'</strong><p>'+esc(x.summary)+'</p><button id="print">Cetak laporan</button> <button id="dismiss">Tutup</button>';openReview(true);$('dismiss').onclick=()=>{closeReview();route()};$('print').onclick=()=>window.print()}
