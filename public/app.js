@@ -1,6 +1,6 @@
-import {plan,combine} from './bukti.js?v=95';
-import {chart} from './ukuran.js?v=95';
-import {scan,controls,hasTarget,scanSource} from './gerakan.js?v=95';
+import {plan,combine} from './bukti.js?v=96';
+import {chart} from './ukuran.js?v=96';
+import {scan,controls,hasTarget,scanSource} from './gerakan.js?v=96';
 import {analisisLatar} from './analisis-latar.js';
 import {rubric,names,scores,empty} from './rubric.js';
 const $=id=>document.getElementById(id), esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),time=n=>Math.floor(n/60)+':'+String(Math.floor(n%60)).padStart(2,'0');
@@ -154,7 +154,24 @@ async function sample(track=false){
 }
 $('analyse').onclick=()=>analyse(false);
 $('plainAI').onclick=()=>analyse(true);
-async function analyse(plain){if(busy||!ready())return;if(!$('consent').checked){tell('Pengesahan kebenaran rakaman diperlukan.');return}busy=true;buttons('idle');$('camera').disabled=$('upload').disabled=true;tell('Analisis sedang berjalan…');let stage='video';try{await status();if(!configured){review();tell('AI belum tersedia. Semak rubrik secara manual.');return}v.pause();
+function lightBatch(rows,focus){
+ if(rows.length<=72)return rows;
+ const selected=new Set();
+ for(const t of focus.slice(0,6)){
+   const i=rows.reduce((best,row,j)=>Math.abs(row.time-t)<Math.abs(rows[best].time-t)?j:best,0);
+   const start=Math.max(0,Math.min(i-4,rows.length-8));
+   for(const item of rows.slice(start,start+8))selected.add(item)
+ }
+ const n=Math.floor((72-selected.size)/6);
+ for(let i=0;i<n;i++){
+   const start=Math.round(i*(rows.length-6)/(n-1));
+   for(const item of rows.slice(start,start+6))selected.add(item)
+ }
+ const rest=rows.filter(f=>!selected.has(f)),left=72-selected.size;
+ for(let i=0;i<left;i++)selected.add(rest[Math.floor((i+.5)*rest.length/left)]);
+ return rows.filter(f=>selected.has(f))
+}
+async function analyse(plain){const light=$('light').checked;if(busy||!ready())return;if(!$('consent').checked){tell('Pengesahan kebenaran rakaman diperlukan.');return}busy=true;buttons('idle');$('camera').disabled=$('upload').disabled=true;tell('Analisis sedang berjalan…');let stage='video';try{await status();if(!configured){review();tell('AI belum tersedia. Semak rubrik secara manual.');return}v.pause();
 let result;
 let why='';
 if(!plain){
@@ -166,21 +183,22 @@ if(!result){
  if(!ok||!$('consent').checked){review();tell('Tiada imej dihantar. Semak rakaman dan rubrik di sini.');return}
  result={...await sample(),decoded:0,detected:0};
 }
-const {frames,decoded,detected}=result;
+const {decoded,detected}=result;
+const frames=light?lightBatch(result.frames,[]):result.frames;
 if(!$('consent').checked){review();tell('Kebenaran ditarik balik. Tiada sampel dihantar.');return}
 stage='request';
-const {extraFrames=[]}=result;
+const extraFrames=light?lightBatch(result.extraFrames||[],cues):result.extraFrames||[];
 let a=await analisisLatar(frames,msg=>tell('Semakan utama · '+msg));
 let secondCount=0,secondMessage='';
 if(extraFrames.length>=2&&$('consent').checked){
  try{
    const second=await analisisLatar(extraFrames,msg=>tell('Semakan tambahan · '+msg));
    a=combine(a,second);
-   secondCount=extraFrames.length;
+   secondCount=second.usedCount??extraFrames.length;
    secondMessage='Semakan tambahan · '+secondCount+' imej · '+second.model;
  }catch(e){secondMessage='Semakan tambahan gagal. Keputusan pertama dikekalkan. '+e.message}
 }else secondMessage='Satu semakan sahaja. Tiada sampel tambahan yang mencukupi atau kebenaran telah ditarik balik.';
-Object.assign(r,{secondModel:null,secondFallback:false},a,{motion:result.motion,sampled:result.sampled,fromAI:true,stops:null,sampleCount:frames.length+secondCount,secondMessage,decoded,detected,skipped:result.skipped||0});
+Object.assign(r,{secondModel:null,secondFallback:false},a,{motion:result.motion,sampled:result.sampled,fromAI:true,stops:null,sampleCount:(a.usedCount??frames.length)+secondCount,secondMessage:(light?"Mod ringan · ":"")+secondMessage,decoded,detected,skipped:result.skipped||0});
 tell('Cadangan AI tersedia untuk semakan.');review()}catch(e){const message=stage==='video'?(e.videoMessage||'Sampel video gagal disediakan. Cuba semula dengan halaman aktif.'):e.message||'Sambungan terputus.';review();tell(message+' Video masih tersedia untuk semakan manual.')}finally{busy=false;buttons('idle');$('camera').disabled=$('upload').disabled=false}};
 function selectScore(s){return [null,1,0].map(x=>'<option value="'+(x??'')+'" '+(x===s?'selected':'')+'>'+({null:'— Semak video',1:'1 — Konsisten',0:'0 — Tidak dipenuhi'}[x])+'</option>').join('')}
 function review(){v.pause();player.off();let k=0;const body=$('reviewBody');body.innerHTML='<p id="reviewMsg" role="status"></p><small>RUBRIK DRAF · SEMAKAN PENSYARAH</small><h2>'+esc(r.name)+'</h2><p>'+esc([r.matric,r.group,r.date,r.assessor,r.pool+' m'].join(' · '))+'</p><p class="tag">'+esc(r.status==='Disahkan'?'Disahkan':r.fromAI?'Cadangan AI — Belum Disahkan':'Penilaian manual — Belum Disahkan')+'</p>'+(url?'<video id="replay" controls playsinline src="'+esc(url)+'"></video><label>Kelajuan semakan<select id="speed"><option value="1">1×</option><option value="0.75">0.75×</option><option value="0.5">0.5×</option><option value="0.25">0.25×</option></select></label>'+(r.sampleCount?'<p>'+(r.decoded?(r.sampled?'Mod sampel dengan penjejak. ':'')+'Jejak sepadan pada '+esc(r.detected)+' daripada '+esc(r.decoded)+' bingkai yang diimbas. ':'Mod sampel tanpa jejak badan. ')+esc(r.sampleCount)+' imej dianalisis oleh Gemini.</p>':'')+'':'<p>Video tidak tersedia pada peranti ini.</p>')+'<p class="muted">1 jika konsisten, 0 jika jelas tidak dipenuhi. Tanda — bermaksud bukti perlu disemak dan tiada markah diberikan. Endurance dikira selepas semakan bilangan berhenti.</p><label>Status ujian<select id="reviewStatus"><option value="yes">Lengkap 50 meter</option><option value="no">Tidak tamat</option></select></label>'+names.map((n,i)=>'<details><summary>'+n+' · <span id="score'+i+'"></span></summary>'+(i===4?'<p>Satu tempoh rehat dikira sekali sehingga renangan disambung. Pusingan biasa dan sentuhan penamat dikecualikan.</p><p>Tanda pensyarah: '+(r.marks.map(time).join(', ')||'Tiada tanda')+'</p><p>Cadangan AI: '+(r.fromAI?((r.aiMarks||[]).map(time).join(', ')||'Tiada cadangan'):'Belum dianalisis')+'</p><label>Bilangan berhenti yang disemak<input type="number" min="0" step="1" id="stops" placeholder="Masukkan 0 jika tiada" value="'+esc(r.stops)+'"></label>':(i===2?'<p>Pernafasan satu sisi diterima.</p>':'')+rubric[n].map(label=>{const j=k++,x=r.criteria[j];return '<label>'+label+'<select data-score="'+j+'">'+selectScore(x.score)+'</select></label><label>Sebab atau pemerhatian<input data-reason="'+j+'" value="'+esc(x.reason)+'"></label>'+((x.times??(x.time!=null?[x.time]:[])).map(t=>'<button type="button" class="soft" data-jump="'+Number(t)+'">Lihat bukti · '+Number(t).toFixed(3)+' s</button>').join(''))}).join(''))+'<label>Komen teknik<textarea data-note="'+i+'">'+esc(r.notes[i])+'</textarea></label><label>Cadangan latihan atau pembetulan<textarea data-drill="'+i+'">'+esc(r.drills[i])+'</textarea></label></details>').join('')+'<label>Ringkasan prestasi<textarea id="summary">'+esc(r.summary)+'</textarea></label><h3 id="total"></h3><p role="status" id="feedback"></p><div class="actions"><button id="confirm">Sahkan dan Simpan</button><button id="draft" class="soft">Simpan draf</button><button id="close" class="soft">Tutup</button></div>';
