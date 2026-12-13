@@ -32,3 +32,7 @@ assert.equal(out.model,'gemini-3.6-flash');assert.equal(out.fallback,true);
 assert.deepEqual(out.criteria.slice(0,4).map(c=>c.score),[null,0,null,1]);
 for(const code of [401,403,429]){calls=0;globalThis.fetch=async()=>{calls++;return new Response('',{status:code})};await generate(env,'{}');assert.equal(calls,1)}
 console.log('PASS angles, stroke, kick, pause, terminal rest, lock, score, evidence, consent, failover');
+const {normalize}=await import('./lib/analysis.mjs');
+r.criteria[0].frameIds=['F1','F2'];r.criteria[1].frameIds=['F99'];r.criteria[3].times=['1.12','2.34'];r.criteria[3].time=null;
+assert.deepEqual(normalize(r,[{time:1.123},{time:2.341}]).criteria.slice(0,4).map(c=>c.score),[1,null,null,1]);
+console.log('PASS ID and rounded time checks');

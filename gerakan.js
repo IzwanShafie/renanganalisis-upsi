@@ -1,4 +1,4 @@
-import {initCV,colour,angles,labels,measure} from './ukuran.js?v=9';
+import {initCV,colour,angles,labels,measure} from './ukuran.js?v=91';
 const links=[[0,11],[0,12],[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24],[23,25],[25,27],[27,31],[24,26],[26,28],[28,32]];
 const joints=new Set(links.flat());
 let modelPromise, lastTime=0;
@@ -7,7 +7,7 @@ async function tracker(){
   const files=await FilesetResolver.forVisionTasks('/pose');
   return PoseLandmarker.createFromOptions(files,{
     baseOptions:{modelAssetPath:'/pose/model.task'},runningMode:'VIDEO',
-    numPoses:3,minPoseDetectionConfidence:0.45,minPosePresenceConfidence:0.45
+    numPoses:3,minPoseDetectionConfidence:0.38,minPosePresenceConfidence:0.45
   });
 }
 async function model(){
@@ -15,7 +15,24 @@ async function model(){
   return modelPromise;
 }
 const targets=new WeakMap();
+let rotated;
 function candidates(engine,image){
+  const direct=detect(engine,image,0,image);
+  if(direct.length)return direct;
+  const w=image.videoWidth||image.width,h=image.videoHeight||image.height;
+  const canvas=rotated??=document.createElement('canvas'),scale=Math.min(1,640/Math.max(w,h));
+  canvas.width=Math.round(h*scale);canvas.height=Math.round(w*scale);
+  const ctx=canvas.getContext('2d');
+  for(const sign of [1,-1]){
+    ctx.setTransform(1,0,0,1,canvas.width/2,canvas.height/2);
+    ctx.rotate(sign*Math.PI/2);
+    ctx.drawImage(image,-canvas.height/2,-canvas.width/2,canvas.height,canvas.width);
+    const list=detect(engine,canvas,sign,image);
+    if(list.length)return list;
+  }
+  return [];
+}
+function detect(engine,image,sign,original){
   lastTime=Math.max(lastTime+1,performance.now());
   const poses=engine.detectForVideo(image,lastTime).landmarks;
   const list=[];
@@ -23,13 +40,13 @@ function candidates(engine,image){
     const body={};
     for(const i of joints){
       const p=pose[i];
-      if(p&&p.visibility>=.55&&p.x>=0&&p.x<=1&&p.y>=0&&p.y<=1)body[i]=[p.x,p.y];
+      if(p&&p.visibility>=.48&&p.x>=0&&p.x<=1&&p.y>=0&&p.y<=1)body[i]=sign===1?[p.y,1-p.x]:sign===-1?[1-p.y,p.x]:[p.x,p.y];
     }
     const torso=[11,12,23,24].map(i=>body[i]).filter(Boolean);
     if(torso.length<2||Object.keys(body).length<4)continue;
     const [x,y]=[0,1].map(k=>torso.reduce((s,p)=>s+p[k],0)/torso.length);
     const size=Math.max(.035,...torso.map(p=>Math.hypot(p[0]-x,p[1]-y)*2));
-    list.push({x,y,size,body,tone:colour(image,x,y,size)});
+    list.push({x,y,size,body,tone:colour(original,x,y,size)});
   }
   return list;
 }
@@ -84,6 +101,10 @@ export async function scan(file,notify){
     const width=await track.getDisplayWidth(), height=await track.getDisplayHeight();
     const ratio=Math.min(1,720/Math.max(width,height));
     const sink=new CanvasSink(track,{width:Math.round(width*ratio),height:Math.round(height*ratio),poolSize:2,fit:'contain'});
+    return await scanSource(file,notify,sink,width,height,duration);
+  }finally{input.dispose()}
+}
+export async function scanSource(file,notify,sink,width,height,duration,sampled=false){
     notify('Memuatkan penjejak badan…');
     const [engine,opencv]=await Promise.all([model(),initCV()]);
     engine.reset?.();
@@ -149,8 +170,8 @@ export async function scan(file,notify){
     }
     if(current>=0)keep();
     if(frames.length<2)throw lockError('Jejak terlalu singkat. Pilih semula perenang yang sama pada bahagian lain video.');
-    return {frames,decoded:all.length,detected,motion};
-  }catch(e){if(targets.has(file)&&!e.lock)throw lockError('Imbasan sasaran gagal. Cuba format MP4 atau semakan manual.');throw e}finally{input.dispose()}
+    return {frames,decoded:all.length,detected,motion,sampled};
+
 }
 export function controls(video,file){
   const wrap=document.createElement('div');
@@ -207,7 +228,7 @@ export function controls(video,file){
         const mid=(lo+hi+1)>>1;
         if(data[mid].t<=t)lo=mid;else hi=mid-1;
       }
-      skeleton=data[lo].skeleton;
+      skeleton=Math.abs(data[lo].t-t)<.25?data[lo].skeleton:{};
     }else{
       const list=candidates(engine,video),anchors=targets.get(getFile())||[];
       const anchor=anchors.find(a=>Math.abs(t-a.t)<.09);
