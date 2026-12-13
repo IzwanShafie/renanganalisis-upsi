@@ -39,3 +39,9 @@
 .trackView canvas { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; pointer-events:none }
 button[aria-pressed=true] { color:white; background:#07548d }
 @media print { .trackView { display:none } }
+
+.motion{margin:1rem 0;padding:16px;border-radius:16px;border:1px solid #bfdfdf;background:#f1fafa;color:#103848}
+.motion canvas{display:block;width:100%;height:auto;cursor:crosshair;background:white;border-radius:10px;margin:.65rem 0}
+.motion h3,.motion h4{margin:8px 0}.motion button{margin:4px;font-size:1rem}
+.motion .numbers,output{display:block;color:#075d60;font-weight:700;line-height:1.6}
+.motion details{padding:.5rem 0}.motion .muted{font-size:.94rem}

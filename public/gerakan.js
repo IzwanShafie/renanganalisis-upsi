@@ -1,3 +1,4 @@
+import {initCV,colour,angles,labels,measure} from './ukuran.js?v=91';
 const links=[[0,11],[0,12],[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24],[23,25],[25,27],[27,31],[24,26],[26,28],[28,32]];
 const joints=new Set(links.flat());
 let modelPromise, lastTime=0;
@@ -6,7 +7,7 @@ async function tracker(){
   const files=await FilesetResolver.forVisionTasks('/pose');
   return PoseLandmarker.createFromOptions(files,{
     baseOptions:{modelAssetPath:'/pose/model.task'},runningMode:'VIDEO',
-    numPoses:3,minPoseDetectionConfidence:0.45,minPosePresenceConfidence:0.45
+    numPoses:3,minPoseDetectionConfidence:0.38,minPosePresenceConfidence:0.45
   });
 }
 async function model(){
@@ -14,7 +15,24 @@ async function model(){
   return modelPromise;
 }
 const targets=new WeakMap();
+let rotated;
 function candidates(engine,image){
+  const direct=detect(engine,image,0,image);
+  if(direct.length)return direct;
+  const w=image.videoWidth||image.width,h=image.videoHeight||image.height;
+  const canvas=rotated??=document.createElement('canvas'),scale=Math.min(1,640/Math.max(w,h));
+  canvas.width=Math.round(h*scale);canvas.height=Math.round(w*scale);
+  const ctx=canvas.getContext('2d');
+  for(const sign of [1,-1]){
+    ctx.setTransform(1,0,0,1,canvas.width/2,canvas.height/2);
+    ctx.rotate(sign*Math.PI/2);
+    ctx.drawImage(image,-canvas.height/2,-canvas.width/2,canvas.height,canvas.width);
+    const list=detect(engine,canvas,sign,image);
+    if(list.length)return list;
+  }
+  return [];
+}
+function detect(engine,image,sign,original){
   lastTime=Math.max(lastTime+1,performance.now());
   const poses=engine.detectForVideo(image,lastTime).landmarks;
   const list=[];
@@ -22,13 +40,13 @@ function candidates(engine,image){
     const body={};
     for(const i of joints){
       const p=pose[i];
-      if(p&&p.visibility>=.55&&p.x>=0&&p.x<=1&&p.y>=0&&p.y<=1)body[i]=[p.x,p.y];
+      if(p&&p.visibility>=.48&&p.x>=0&&p.x<=1&&p.y>=0&&p.y<=1)body[i]=sign===1?[p.y,1-p.x]:sign===-1?[1-p.y,p.x]:[p.x,p.y];
     }
     const torso=[11,12,23,24].map(i=>body[i]).filter(Boolean);
     if(torso.length<2||Object.keys(body).length<4)continue;
     const [x,y]=[0,1].map(k=>torso.reduce((s,p)=>s+p[k],0)/torso.length);
     const size=Math.max(.035,...torso.map(p=>Math.hypot(p[0]-x,p[1]-y)*2));
-    list.push({x,y,size,body});
+    list.push({x,y,size,body,tone:colour(original,x,y,size)});
   }
   return list;
 }
@@ -42,9 +60,13 @@ export function choose(list,prev,t){
   const near=list.filter(p=>distance(p,expected)<limit*1.4);
   if(near.length!==1)return null;
   const p=near[0];
+  const ref=prev.ref||prev.tone;
+  if(ref&&p.tone&&Math.hypot(...ref.map((v,i)=>v-p.tone[i]))>69)return null;
+  const joints=[11,12,23,24].filter(k=>prev.body?.[k]&&p.body?.[k]);
+  if(joints.length>=2&&joints.every(k=>Math.hypot(prev.body[k][0]-p.body[k][0],prev.body[k][1]-p.body[k][1])>limit*1.45))return null;
   if(distance(p,expected)>limit||p.size/prev.size<.52||p.size/prev.size>1.9)return null;
   const speed=k=>Math.max(-.32,Math.min(.32,.7*(prev['v'+k]||0)+.3*(p[k]-prev[k])/(dt||1)));
-  return {...p,t,vx:speed('x'),vy:speed('y')};
+  return {...p,ref,t,vx:speed('x'),vy:speed('y')};
 }
 function lockError(message){return Object.assign(Error(message),{lock:true})}
 function mark(canvas,body){
@@ -79,14 +101,18 @@ export async function scan(file,notify){
     const width=await track.getDisplayWidth(), height=await track.getDisplayHeight();
     const ratio=Math.min(1,720/Math.max(width,height));
     const sink=new CanvasSink(track,{width:Math.round(width*ratio),height:Math.round(height*ratio),poolSize:2,fit:'contain'});
+    return await scanSource(file,notify,sink,width,height,duration);
+  }finally{input.dispose()}
+}
+export async function scanSource(file,notify,sink,width,height,duration,sampled=false){
     notify('Memuatkan penjejak badan…');
-    const engine=await model();
+    const [engine,opencv]=await Promise.all([model(),initCV()]);
     engine.reset?.();
     const all=[], frames=[];
     const count=Math.min(240,Math.max(2,Math.ceil(duration*10)));
     const best=document.createElement('canvas');
     let current=-1,quality=-1,time=0,detected=0;
-    function keep(){frames.push({time,data:jpeg(best)})}
+    let deg;function keep(){frames.push({time,data:jpeg(best),deg})}
     const anchors=targets.get(file)||[];
     for await(const frame of sink.canvases()){
       const t=Math.max(0,frame.timestamp);
@@ -122,6 +148,7 @@ export async function scan(file,notify){
       }
     }
     for(const frame of all)delete frame.list;
+    const motion=measure(all,width,height,opencv);
     scans.set(file,all);
     let index=0;
     for await(const frame of sink.canvases()){
@@ -137,14 +164,14 @@ export async function scan(file,notify){
       if(rank>quality){
         best.width=frame.canvas.width;best.height=frame.canvas.height;
         best.getContext('2d').drawImage(frame.canvas,0,0);
-        mark(best,skeleton);
+        mark(best,skeleton);deg=f.deg;
         quality=rank;time=Number(t.toFixed(3));
       }
     }
     if(current>=0)keep();
     if(frames.length<2)throw lockError('Jejak terlalu singkat. Pilih semula perenang yang sama pada bahagian lain video.');
-    return {frames,decoded:all.length,detected};
-  }catch(e){if(targets.has(file)&&!e.lock)throw lockError('Imbasan sasaran gagal. Cuba format MP4 atau semakan manual.');throw e}finally{input.dispose()}
+    return {frames,decoded:all.length,detected,motion,sampled};
+
 }
 export function controls(video,file){
   const wrap=document.createElement('div');
@@ -157,7 +184,7 @@ export function controls(video,file){
   panel.innerHTML='<div class="actions"><button type="button" class="soft" aria-pressed="false">Jejak badan</button><button type="button" class="soft">−0.1 s</button><button type="button" class="soft">+0.1 s</button><button class="soft" type="button">Pilih perenang</button><button class="soft" type="button">Set semula jejak</button></div><p class="muted" role="status"></p>';
   wrap.after(panel);
   const [toggle,back,next,pick,reset]=panel.querySelectorAll('button');
-  const note=panel.querySelector('p');
+  const note=panel.querySelector('p');const values=document.createElement('output');panel.append(values);
   const ctx=layer.getContext('2d');
   let active=false,engine,raf,previous=-1;
   const getFile=()=>typeof file==='function'?file():file;
@@ -201,7 +228,7 @@ export function controls(video,file){
         const mid=(lo+hi+1)>>1;
         if(data[mid].t<=t)lo=mid;else hi=mid-1;
       }
-      skeleton=data[lo].skeleton;
+      skeleton=Math.abs(data[lo].t-t)<.25?data[lo].skeleton:{};
     }else{
       const list=candidates(engine,video),anchors=targets.get(getFile())||[];
       const anchor=anchors.find(a=>Math.abs(t-a.t)<.09);
@@ -218,6 +245,7 @@ export function controls(video,file){
     layer.width=video.videoWidth;
     layer.height=video.videoHeight;
     const w=layer.width,h=layer.height;
+    values.textContent=angles(skeleton,w,h).map((v,i)=>v==null?null:labels[i]+' '+v+'°').filter(Boolean).join(' · ');
     const xy=p=>[p[0]*w,p[1]*h];
     ctx.lineWidth=Math.max(2,w/240);
     ctx.strokeStyle='#00ffdf';
@@ -238,7 +266,7 @@ export function controls(video,file){
     if(!video.paused&&!video.ended)raf=requestAnimationFrame(tick);
   }
   function off(){
-    cancelPick();prev=null;blocked=false;active=false;previous=-1;cancelAnimationFrame(raf);
+    values.textContent='';cancelPick();prev=null;blocked=false;active=false;previous=-1;cancelAnimationFrame(raf);
     ctx.clearRect(0,0,layer.width,layer.height);
     toggle.textContent='Jejak badan';toggle.setAttribute('aria-pressed','false');note.textContent='';
   }
@@ -247,7 +275,7 @@ export function controls(video,file){
     if(!getFile()||video.srcObject){note.textContent='Pilih video atau hentikan rakaman dahulu.';return}
     toggle.disabled=true;note.textContent='Memuatkan penjejak…';
     try{
-      engine=await model();active=true;toggle.textContent='Matikan penjejak';
+      [engine]=await Promise.all([model(),initCV()]);active=true;toggle.textContent='Matikan penjejak';
       toggle.setAttribute('aria-pressed','true');tick();
     }catch{off();note.textContent='Penjejak tidak dapat dimuatkan. Semak internet dan sokongan pelayar.'}
     finally{toggle.disabled=false}
