@@ -1,51 +1,19 @@
-RenangAnalisis V9 • Kursus Ikhtisas Renang UPSI
+RenangAnalisis V11.3 • Penilaian renang gaya bebas 50 m
 Rubrik draf untuk semakan pensyarah
 
-Kemas kini laman sedia ada
-1. Sandarkan rekod dalam aplikasi. Simpan salinan video berasingan. Jangan padam data pelayar.
-2. Ekstrak ZIP. Di aras utama repositori GitHub, pilih Add file kemudian Upload files. Seret semua kandungan termasuk folder lib, public dan netlify. Pastikan public/index.html dan netlify.toml berada pada laluan asal. Tekan Commit changes.
-3. Selepas Netlify Published, buka /api/status di domain anda. Semak versi V9 dan configured. Nilai true menunjukkan kunci dipasang sahaja.
-4. Untuk menggunakan pasangan model yang dicadangkan, tetapkan GEMINI_MODEL kepada gemini-3.8-flash dan GEMINI_FALLBACK_MODEL kepada gemini-3.6-flash dalam Production. Terbitkan semula. Tetapan GEMINI_MODEL lama akan terus diutamakan jika tidak diubah. Akses model, harga dan had bergantung pada projek Google. Pastikan kedua-dua model tersedia untuk anda.
-5. Jika model utama tidak ditemui, tergendala atau tamat masa (105 saat), satu percubaan model sandaran dibuat pada penyedia Google yang sama. Ralat kunci, akses atau kuota tidak mencetuskan pertukaran. Model yang berjaya dipaparkan dalam semakan. Jika kedua-duanya gagal, gunakan mod peranti atau manual.
-6. Akses laman perlu dihadkan bagi mengelakkan penggunaan kuota oleh orang luar. Gunakan bahan ujian tanpa maklumat peribadi untuk API percuma. Jangan kongsi kunci. Semak kelulusan institusi dan syarat perkhidmatan sebelum menggunakan rakaman pelajar.
+Pemasangan V11.3
+Sandarkan rekod sebelum mengemas kini. Ekstrak ZIP. Seret folder public dan lib ke aras utama repositori V11. Untuk pemasangan baharu, gunakan semua fail dan folder. Kekalkan GEMINI_API_KEY dan GEMINI_MODEL di Netlify. Semak versi dalam Panduan.
+Rekod lama mengekalkan kaedah asal. Gunakan sesi baharu untuk V11. Sandaran JSON termasuk pemerhatian tetapi tidak termasuk video.
 
-Cara menguji
-Rakam dari sisi dengan kamera tetap. Pilih status ujian, jeda, tekan Pilih perenang dan sentuh dada. Tekan Analisis pada peranti untuk graf dan kiraan tanpa menghantar video. Jejak menggunakan MediaPipe, posisi, arah, skala dan perbandingan warna sekitar torso melalui OpenCV.js 4.12.0. Pantulan, percikan dan tindihan boleh menyebabkan kehilangan jejak atau pertukaran sasaran. Jika perlu, tandakan semula perenang yang sama kemudian ulang analisis. Jangan gabungkan dua perenang dalam satu rekod.
-Pilih sendi atau posisi pinggul dan sentuh graf untuk pergi ke cap masa. Buka senarai kayuhan atau tekan jeda yang dicadangkan. Kiraan kayuhan ialah bilangan tarikan tangan individu yang kelihatan, bukan bilangan kitaran dua tangan. Tendangan dianggarkan daripada ayunan kaki. Jeda memerlukan kedudukan dan sudut yang hampir tetap sekitar 2.2 saat diikuti gerakan semula. Semak semua cadangan, termasuk pusingan dan sentuhan akhir. Anggaran ini belum disahkan melalui kajian pakar.
-AI menerima sehingga 240 imej terpilih dan sudut sendi yang tersedia. Mod sampel biasa tanpa imbasan tidak menyertakan ukuran. Tiada markah automatik berdasarkan kiraan sahaja. Masukkan bilangan berhenti secara manual, termasuk 0 jika tiada. Simpan draf jika bukti belum cukup. Rekod dan graf disimpan di pelayar. Sandaran JSON meliputi ukuran, tanpa video.
+Kaedah
+1. Rakam seorang perenang sahaja. Pastikan kebenaran diperoleh dan video bebas maklumat peribadi. Pilih status ujian, tandakan kebenaran dan tekan Hantar untuk Analisis AI.
+2. Semak keseluruhan video dari awal hingga akhir. AI hanya menerima sampel (sehingga 480 imej, maksimum 144 dalam Mod ringan) dan mungkin terlepas gerakan. Tiada jaminan semua kesalahan dikesan. AI mencadangkan peristiwa, bukan peratusan. Setiap cadangan merujuk tiga bingkai, iaitu mula, tengah dan akhir. Dua semakan boleh memberikan cadangan berlainan. Selang bertindih digabungkan. Jika gabungan mengandungi lebih satu gerakan, ketepikan dengan sebab, kemudian tambah gerakan berasingan.
+3. Dalam setiap komponen, buka setiap selang, lihat bukti dan betulkan kelima-lima pemerhatian. Catat kesalahan sebelum mengesahkan. Kekalkan kabur jika sudut atau bahagian badan terlindung. Ketepikan hanya kes tidak relevan atau pendua, bukan percubaan yang gagal. Gunakan Tanda mula dan Tanda akhir pada video untuk menambah semua pergerakan yang tertinggal termasuk kesalahan. Boleh juga masukkan masa dalam saat. Setiap gerakan dikira sekali dalam komponen masing-masing. Gunakan ayunan turun-naik untuk Flutter kick, satu kayuhan tangan untuk Hand stroke, satu kitaran nafas untuk Breathing technique dan satu kitaran kayuhan untuk Streamline.
+4. Setiap peratus ialah 100 darab betul dibahagi bilangan betul tambah salah bagi kriteria yang disemak. Tiada penyebut menghasilkan tanda —. Kiraan menggunakan angka asal sebelum pembundaran. AI dan pensyarah dibandingkan secara berasingan tanpa mengubah nilai asal AI. Ambang draf 80%, minimum 5 gerakan jelas dengan titik tengah meliputi ketiga-tiga bahagian masa video. Minimum dan julat masa ini ialah cadangan reka bentuk, belum disahkan pakar. Jika ada gerakan kabur, uji kedua-dua kemungkinan semuanya salah dan semuanya betul. Jika markah berbeza, tangguhkan. Tahap bukti menggambarkan liputan sahaja. Tiada kebarangkalian keyakinan rekaan. Angka ini hanya untuk gerakan yang direkod dan disemak. Tiada anggaran bagi pergerakan di luar rakaman.
+5. Semak berhenti secara manual. Pusingan biasa dan sentuhan tamat dikecualikan. Endurance = maksimum(0,5 - bilangan berhenti). Jika bukti belum cukup simpan draf. Jika tidak tamat, tiada jumlah akhir. Rekod, laporan cetak dan CSV disimpan atau dijana pada peranti. Untuk pengesahan pakar, dapatkan penilaian bebas sebelum membandingkan dengan AI.
 
-Ujian untuk pembangun
-Jalankan node ujian.mjs dengan Node.js 22 atau lebih baharu di folder ini. Data tiruan menguji logik dan respons Gemini simulasi tanpa menghantar imej atau memerlukan kunci.
-
-RenangAnalisis untuk Netlify
-
-Ekstrak ZIP sebelum memulakan. Folder public mengandungi aplikasi siap guna, termasuk rubrik, gaya, ikon dan manifest PWA.
-
-1. Muat naik paling mudah untuk penilaian manual
-Buka https://app.netlify.com/drop dan seret folder public. Buka pautan HTTPS yang diberikan. Rakaman, semakan rubrik, simpanan setempat, laporan dan eksport tersedia. Kaedah ini menerbitkan fail statik sahaja. Untuk analisis AI, gunakan kaedah 2.
-
-2. Terbitkan aplikasi bersama fungsi AI
-Pilihan tanpa terminal: muat naik keseluruhan kandungan ZIP yang telah diekstrak ke repositori GitHub milik anda. Pastikan netlify.toml berada di aras teratas repositori. Dalam Netlify, pilih Import an existing project, sambungkan repositori tersebut, kosongkan Build command dan gunakan public sebagai Publish directory. Netlify membaca lokasi fungsi daripada netlify.toml.
-Pilihan terminal: dengan Node.js LTS dan npm tersedia, buka terminal dalam folder yang mengandungi netlify.toml. Jalankan npx netlify-cli login, kemudian npx netlify-cli deploy --prod. Pilih projek Netlify yang dikehendaki. Fail konfigurasi menetapkan direktori penerbitan dan fungsi.
-
-3. Aktifkan Gemini
-Dalam tetapan projek Netlify, buka Environment variables. Tambah GEMINI_API_KEY sebagai nilai rahsia yang boleh dicapai oleh Functions dalam konteks Production. GEMINI_MODEL ialah pilihan untuk menetapkan model Gemini yang menyokong input imej dan keluaran JSON serta tersedia untuk akaun anda. Terbitkan semula projek selepas mengubah tetapan. Kunci API perlu dimasukkan hanya di pelayan.
-Jika aplikasi hanya untuk pensyarah, semak kawalan akses projek Netlify sebelum mengaktifkan kunci. Tetapan akses peribadi pada hos asal tidak berpindah ke Netlify.
-
-4. Semak pemasangan
-Buka /api/status pada domain Netlify anda. Untuk pemasangan dengan fungsi, configured bernilai true apabila kunci dipasang. Uji analisis dengan klip yang dibenarkan. Sambungan sebenar disahkan apabila cadangan dipaparkan dalam aplikasi.
-Untuk ujian manual, masukkan maklumat contoh, pilih video, pilih status ujian dan Nilai secara manual. Simpan sebagai draf dan semak halaman Rekod.
-
-5. Rekod pada domain baharu
-Rekod dan video kekal dalam pelayar asal. Gunakan Sandarkan rekod pada domain lama dan Pulihkan rekod pada domain Netlify. Sandaran JSON mengandungi keputusan, ukuran dan ulasan. Jika perlu, sediakan salinan video asal secara berasingan.
-
-Rujukan Netlify
-https://docs.netlify.com/api-and-cli-guides/cli-guides/get-started-with-cli/
-https://docs.netlify.com/build/functions/get-started/
-Kemas kini analisis latar belakang: muat naik public, netlify, lib, package.json, package-lock.json dan netlify.toml. Netlify memasang @netlify/blobs semasa deploy. Gunakan pelan Netlify yang menyokong Background Functions dan Netlify Blobs. Buka halaman sepanjang analisis. Bingkai dikecilkan untuk memenuhi had penghantaran. Fungsi bersih memadam hasil sementara yang luput setiap jam.
-
-Penjejakan dan gerak perlahan
-Muat naik folder public (termasuk pose), lib dan netlify serta fail tetapan di aras utama GitHub. Untuk repositori versi latar belakang sedia ada, muat naik semua item V9.
-Pilih video dan tekan Jejak badan untuk melihat sendi yang dikesan. Gunakan 0.25×, 0.5× atau 0.75× serta langkah 0.1 saat. Gunakan paparan dalam halaman supaya lapisan sendi kelihatan.
-Semasa analisis, biarkan skrin aktif. MediaPipe memproses setiap bingkai yang dapat dinyahkod pada peranti. Gemini menerima sehingga 240 imej pilihan meliputi tempoh video. Jika imbasan gagal, pilihan mod sampel akan dipaparkan. Liputan pengesanan tidak mengukur ketepatan. Semak identiti perenang dan pergerakan di dalam air.
-Tekan Pilih perenang dan sentuh dada perenang semasa video dijeda. Jika jejak terputus, pilih semula orang yang sama. Hanya bingkai dengan jejak yang sepadan digunakan semasa imbasan penuh. Tanda — tidak menyumbang sebarang markah. Masukkan bilangan berhenti selepas menyemak video penuh. Ujian yang tidak tamat tidak menerima jumlah akhir.
+Ujian pembangun
+Jalankan node ujian.mjs dari folder penuh menggunakan Node.js 22 atau lebih baharu. Respons API adalah simulasi.
+V11.3 • Semakan prestasi
+Keputusan dan laporan dibuka sebagai halaman penuh. Gunakan kad komponen untuk terus ke semakan. Simpan draf sebelum meninggalkan sesi. Ulasan Gemini perlu disemak semula selepas mengubah bukti. Fokus sesi seterusnya memilih satu contoh kekuatan dan satu sasaran pembetulan jika tersedia bagi setiap komponen teknik berdasarkan pemerhatian pensyarah.
+Simpan cadangan AI, kemudian pilih Rekod → Edit penilaian untuk mengubah pemerhatian dan ulasan.
