@@ -24,3 +24,9 @@ Rujukan Netlify
 https://docs.netlify.com/api-and-cli-guides/cli-guides/get-started-with-cli/
 https://docs.netlify.com/build/functions/get-started/
 Kemas kini analisis latar belakang: muat naik public, netlify, lib, package.json, package-lock.json dan netlify.toml. Netlify memasang @netlify/blobs semasa deploy. Gunakan pelan Netlify yang menyokong Background Functions dan Netlify Blobs. Buka halaman sepanjang analisis. Bingkai dikecilkan untuk memenuhi had penghantaran. Fungsi bersih memadam hasil sementara yang luput setiap jam.
+
+Penjejakan dan gerak perlahan
+Muat naik folder public (termasuk pose), lib dan netlify serta fail tetapan di aras utama GitHub. Untuk repositori versi latar belakang sedia ada, hanya public dan lib berubah.
+Pilih video dan tekan Jejak badan untuk melihat sendi yang dikesan. Gunakan 0.25×, 0.5× atau 0.75× serta langkah 0.1 saat. Gunakan paparan dalam halaman supaya lapisan sendi kelihatan.
+Semasa analisis, biarkan skrin aktif. MediaPipe memproses setiap bingkai yang dapat dinyahkod pada peranti. Gemini menerima sehingga 240 imej pilihan meliputi tempoh video. Jika imbasan gagal, pilihan mod sampel akan dipaparkan. Liputan pengesanan tidak mengukur ketepatan. Semak identiti perenang dan pergerakan di dalam air.
+0* merekodkan sumbangan sementara sebanyak sifar. Semak kriteria tersebut dan pilih 0 atau 1 berdasarkan bukti sebelum pengesahan. Masukkan bilangan berhenti selepas menyemak video penuh. Ujian yang tidak tamat tidak menerima jumlah akhir.
