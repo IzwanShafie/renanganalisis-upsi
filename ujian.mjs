@@ -1,0 +1,34 @@
+import assert from 'node:assert/strict';
+import {angles,measure} from './public/ukuran.js';
+import {choose} from './public/gerakan.js';
+import {scores,empty} from './public/rubric.js';
+import {handle,generate} from './lib/analysis.mjs';
+const body={11:[.5,.4],13:[.5,.2],15:[.7,.2],23:[.3,.4],25:[.2,.4],27:[.1,.4]};
+assert.deepEqual(angles(body,640,360),[90,null,180,null]);
+const track=Array.from({length:100},(_,i)=>({t:i/10,skeleton:{...body,15:[i%10<5?.7:.3,.2],27:[.1,i%6<3?.4:.5]}}));
+const m=measure(track,640,360,false);assert.equal(m.strokes.length,10);assert.equal(m.kicks.length,16);assert.equal(m.rests.length,0);
+const rest=Array.from({length:105},(_,i)=>({t:i/10,skeleton:{...body,11:[i<23?.5+i*.005:i<65?.61:.48,.4]}}));
+const pause=measure(rest,640,360,false);
+console.log('pause',pause.rests);assert.equal(pause.rests.length,1);
+assert.equal(measure(rest.slice(0,60),640,360,false).rests.length,0);
+const a={x:.2,y:.3,size:.16,tone:[50,60,70]},b={...a,x:.8},prev=choose([a],null,0);
+assert.equal(choose([b,a],prev,.1).x,.2);
+for(const list of [[b],[a,{...a,x:.21}],[],[{...a,tone:[210,220,230]}]])assert.equal(choose(list,prev,.1),null);
+const r=empty();r.finished='yes';r.aiMarks=[];r.criteria.forEach((x,index)=>Object.assign(x,{index,score:1,reason:'Konsisten',time:1,times:[1,2]}));
+assert.equal(scores(r).total,null);r.stops=0;assert.equal(scores(r).total,25);r.stops=7;assert.equal(scores(r).total,20);r.finished='no';assert.equal(scores(r).total,null);
+r.criteria[0].times=[1,4];r.criteria[1].score=0;r.criteria[2].time=5;r.criteria[2].times=[];r.criteria[2].score=0;
+const env={GEMINI_API_KEY:'mock'},origin='https://example.com';
+let calls=0;
+globalThis.fetch=async(url,opts)=>{
+  calls++;
+  assert.ok(opts.body.includes('Sudut 2D'));
+  if(calls===1)return new Response('',{status:503});
+  return Response.json({candidates:[{content:{parts:[{text:JSON.stringify(r)}]}}]});
+};
+const run=consent=>handle(new Request(origin+'/api/analyse',{method:'POST',headers:{origin},body:JSON.stringify({consent,frames:[1,2].map(time=>({time,deg:[90,60,null,null],data:'/9j/'}))})}),env,{});
+assert.equal((await run(false)).status,400);assert.equal(calls,0);
+let out=await(await run(true)).json();
+assert.equal(out.model,'gemini-3.6-flash');assert.equal(out.fallback,true);
+assert.deepEqual(out.criteria.slice(0,4).map(c=>c.score),[null,0,null,1]);
+for(const code of [401,403,429]){calls=0;globalThis.fetch=async()=>{calls++;return new Response('',{status:code})};await generate(env,'{}');assert.equal(calls,1)}
+console.log('PASS angles, stroke, kick, pause, terminal rest, lock, score, evidence, consent, failover');
