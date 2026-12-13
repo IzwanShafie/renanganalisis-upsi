@@ -1,3 +1,4 @@
+import {mergeSeries} from './konsistensi.js';
 // Use disjoint frame indices. Reserve local sequences around optional lecturer cues.
 export function plan(rows,duration,cues=[],strokes=[]){
   const unique=[],seen=new Set();
@@ -30,23 +31,9 @@ export function plan(rows,duration,cues=[],strokes=[]){
   return {main,extra}
 }
 export function combine(first,next){
-  const criteria=first.criteria.map((a,i)=>{
-    const b=next.criteria[i];
-    if(a.score==null)return b.score==null?(i>=10&&i<=14?b:a):b;
-    if(b.score==null)return a;
-    const times=[...new Set([...a.times,...b.times])].sort((x,y)=>x-y);
-    if(a.score!==b.score)return {score:null,time:times[0],times,issue:'conflict',reason:'Bukti bercanggah. Semak kedua-dua urutan. 1) '+a.reason+' 2) '+b.reason};
-    return {...a,times,time:times[0]};
-  });
-  const notes=[],drills=[];
-  for(let i=0;i<5;i++){
-    const group=criteria.slice(i*5,i*5+5);
-    const more=i<4&&group.some((c,j)=>c.score!=null&&first.criteria[i*5+j].score==null);
-    const conflict=group.some(c=>c.issue==='conflict');
-    notes.push(conflict?'Semak urutan yang bercanggah sebelum mengesahkan.':more?next.notes[i]:first.notes[i]);
-    drills.push(conflict?'':more?next.drills[i]:first.drills[i])
-  }
-  const changed=criteria.some((c,i)=>c.score!==first.criteria[i].score);
-  const summary=changed?'Dua semakan video. '+criteria.filter(c=>c.score!=null).length+' daripada 20 kriteria mempunyai bukti untuk cadangan. '+notes.slice(0,4).join(' '):first.summary;
-  return {...first,criteria,notes,drills,summary,secondModel:next.model,secondFallback:next.fallback};
+ if(!first.series||!next.series)throw Error('Versi pelayan berbeza. Muat semula.');
+ const series=first.series.map((list,i)=>mergeSeries([...list,...next.series[i]]));
+ const join=k=>first[k].map((x,i)=>[...new Set([x,next[k][i]].filter(Boolean))].join('\n\n'));
+ const aiMarks=[...new Set(first.aiMarks.concat(next.aiMarks))].sort((a,b)=>a-b);
+ return {...first,series,notes:join('notes'),drills:join('drills'),aiMarks,summary:[...new Set([first.summary,next.summary].filter(Boolean))].join('\n\n'),secondModel:next.model,secondFallback:next.fallback}
 }

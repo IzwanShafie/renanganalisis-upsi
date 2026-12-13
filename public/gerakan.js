@@ -1,5 +1,5 @@
-import {plan} from './bukti.js?v=95';
-import {initCV,colour,angles,labels,measure} from './ukuran.js?v=95';
+import {plan} from './bukti.js?v=11';
+import {initCV,colour,angles,labels,measure} from './ukuran.js?v=11';
 const links=[[0,11],[0,12],[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24],[23,25],[25,27],[27,31],[24,26],[26,28],[28,32]];
 const joints=new Set(links.flat());
 let modelPromise, lastTime=0;
@@ -17,9 +17,43 @@ async function model(){
 }
 const targets=new WeakMap();
 let rotated;
+function horizontal(p){
+ const mid=ids=>{const a=ids.map(i=>p.body?.[i]).filter(Boolean);return a.length?[0,1].map(i=>a.reduce((s,b)=>s+b[i],0)/a.length):null};
+ const s=mid([11,12]),h=mid([23,24]);
+ return !!(s&&h&&Math.abs(s[0]-h[0])*(p.aspect||1)>Math.max(.02,1.15*Math.abs(s[1]-h[1])));
+}
+export function swimmer(list){
+ const side=list.filter(horizontal);
+ return side.length===1?side[0]:null;
+}
+export function autoSeed(all){
+ let best=null,top=-1;
+ for(let i=0;i<all.length;i++){
+  const f=all[i],p=swimmer(f.list);
+  if(!p||overlap(f.list,p))continue;
+  let hits=0;
+  for(const j of [-3,-2,-1,1,2,3]){
+   const other=all[i+j];if(!other)continue;
+   const q=swimmer(other.list);
+   if(q&&choose(other.list,{...p,t:f.t},other.t))hits++;
+  }
+  const rank=hits*10+Math.min(1,p.size)+Object.keys(p.body).length/20;
+  if(hits>=2&&rank>top){top=rank;best={i,p:{...p,t:f.t}}}
+ }
+ return best;
+}
+let zoom;
+function crop(engine,image,x,y){
+ const w=image.videoWidth||image.width,h=image.videoHeight||image.height;
+ const left=Math.min(.42,Math.max(0,x-.29)),top=Math.min(.42,Math.max(0,y-.29));
+ const c=zoom??=document.createElement('canvas');
+ c.width=Math.round(600*w/Math.max(w,h));c.height=Math.round(600*h/Math.max(w,h));
+ c.getContext('2d').drawImage(image,left*w,top*h,.58*w,.58*h,0,0,c.width,c.height);
+ return detect(engine,c,0,c).map(p=>({...p,x:left+p.x*.58,y:top+p.y*.58,size:p.size*.58,body:Object.fromEntries(Object.entries(p.body).map(([k,[a,b]])=>[k,[left+a*.58,top+b*.58]]))}));
+}
 function candidates(engine,image){
   const direct=detect(engine,image,0,image);
-  if(direct.length)return direct;
+  if(direct.some(horizontal))return direct;
   const w=image.videoWidth||image.width,h=image.videoHeight||image.height;
   const canvas=rotated??=document.createElement('canvas'),scale=Math.min(1,640/Math.max(w,h));
   canvas.width=Math.round(h*scale);canvas.height=Math.round(w*scale);
@@ -29,9 +63,9 @@ function candidates(engine,image){
     ctx.rotate(sign*Math.PI/2);
     ctx.drawImage(image,-canvas.height/2,-canvas.width/2,canvas.height,canvas.width);
     const list=detect(engine,canvas,sign,image);
-    if(list.length)return list;
+    if(list.some(horizontal))return [...list,...direct.filter(p=>list.every(q=>distance(q,p)>.06+.5*q.size))];
   }
-  return [];
+  return direct;
 }
 function detect(engine,image,sign,original){
   lastTime=Math.max(lastTime+1,performance.now());
@@ -47,7 +81,7 @@ function detect(engine,image,sign,original){
     if(torso.length<2||Object.keys(body).length<4)continue;
     const [x,y]=[0,1].map(k=>torso.reduce((s,p)=>s+p[k],0)/torso.length);
     const size=Math.max(.035,...torso.map(p=>Math.hypot(p[0]-x,p[1]-y)*2));
-    list.push({x,y,size,body,tone:colour(original,x,y,size)});
+    list.push({aspect:(original.videoWidth||original.width)/(original.videoHeight||original.height),x,y,size,body,tone:colour(original,x,y,size)});
   }
   return list;
 }
@@ -193,10 +227,12 @@ export async function scanSource(file,notify,sink,width,height,duration,sampled=
     const extraFrames=[];
     let detected=0;
     const best=document.createElement('canvas');
-    const anchors=targets.get(file)||[];
+    const anchors=(targets.get(file)||[]).filter(a=>!a.auto);
     for await(const frame of sink.canvases()){
       const t=Math.max(0,frame.timestamp);
-      all.push({t,list:frame.canvas?candidates(engine,frame.canvas):[],skeleton:{}});
+      const list=frame.canvas?candidates(engine,frame.canvas):[];
+      if(frame.canvas&&!list.length&&all.length%3===0)list.push(...crop(engine,frame.canvas,.5,.5));
+      all.push({t,list,skeleton:{}});
       if(all.length%8===0){
         notify('Menjejak badan · '+Math.min(95,Math.floor(t/duration*95))+'% · '+all.length+' bingkai');
         await new Promise(done=>setTimeout(done,0));
@@ -206,9 +242,7 @@ export async function scanSource(file,notify,sink,width,height,duration,sampled=
     const seeds=anchors.map(a=>findSeed(all,a)).filter(Boolean).sort((a,b)=>a.i-b.i);
     if(anchors.length&&!seeds.length)throw lockError('Pilihan perenang tidak sepadan dengan bingkai video.');
     if(!seeds.length){
-      const i=all.findIndex(f=>f.list.length);
-      if(i<0||all[i].list.length!==1)throw lockError('Jeda pada bingkai yang jelas dan tekan Pilih perenang. Jika badan masih terlindung, gunakan semakan manual.');
-      seeds.push({i,p:choose(all[i].list,null,all[i].t)});
+      const seed=autoSeed(all);if(!seed)throw lockError('Jejak automatik belum stabil. Cuba pilih dada perenang atau teruskan tanpa jejak jika hanya seorang perenang kelihatan.');seeds.push(seed);
     }
     for(const {i,p} of seeds){
       all[i].skeleton=p.body;
@@ -237,7 +271,7 @@ export async function scanSource(file,notify,sink,width,height,duration,sampled=
     }
     if(index!==all.length)throw lockError('Imbasan kedua tidak lengkap. Cuba semula.');
     if(frames.length<2)throw lockError('Jejak terlalu singkat. Pilih semula perenang yang sama pada bahagian lain video.');
-    return {frames,extraFrames,decoded:all.length,detected,motion,sampled};
+    return {frames,extraFrames,duration,decoded:all.length,detected,motion,sampled};
 
 }
 export function controls(video,file){
@@ -253,7 +287,7 @@ export function controls(video,file){
   const [toggle,back,next,pick,reset]=panel.querySelectorAll('button');
   const note=panel.querySelector('p');const values=document.createElement('output');panel.append(values);
   const ctx=layer.getContext('2d');
-  let active=false,engine,raf,previous=-1;
+  let tried=false,active=false,engine,raf,previous=-1;
   const getFile=()=>typeof file==='function'?file():file;
 
   let prev=null,blocked=false,pending=[];
@@ -297,7 +331,7 @@ export function controls(video,file){
         if(!valid())return;
         if(video.seeking||video.readyState<2)continue;
         const list=candidates(engine,video);
-        selected=atTap(list,x,y);
+        selected=atTap(list,x,y);if(!selected&&list.length<=1)selected=atTap(crop(engine,video,x,y),x,y);
         if(selected)break;
         if(list.length>1)break;
       }
@@ -317,7 +351,7 @@ export function controls(video,file){
   function draw(selected){
     if(pick.disabled&&!selected?.body||!active||video.readyState<2||!video.isConnected||video.srcObject)return;
     const t=video.currentTime;
-    if(t===previous)return;
+    if(t===previous||!video.paused&&Math.abs(t-previous)<.07)return;
     previous=t;
     const data=scans.get(getFile());
     let skeleton,hint;
@@ -335,8 +369,17 @@ export function controls(video,file){
       const anchor=anchors.find(a=>Math.abs(t-a.t)<.09);
       if(anchor){prev=anchor;blocked=false;pending=[]}
       if(!prev&&anchors.length)prev=anchors.reduce((a,b)=>Math.abs(a.t-t)<Math.abs(b.t-t)?a:b);
-      if(!prev&&list.length>1||prev&&list.filter(p=>distance(p,prev)<.05+.55*prev.size).length>1)blocked=true;
-      let match=blocked?null:choose(list,prev,t);
+      if(prev&&list.filter(p=>distance(p,prev)<.05+.55*prev.size).length>1)blocked=true;
+      let match=blocked||!prev?null:choose(list,prev,t);
+      if(!prev&&!blocked){
+        const q=swimmer(list);
+        if(!q||overlap(list,q))pending=[];
+        else{
+          if(pending.length&&!choose(list,pending.at(-1),t))pending=[];
+          pending.push({...q,t});
+          if(pending.length>=3)match=pending.at(-1);
+        }
+      }
       if(!match&&prev&&!blocked){
         if(list.length>1)blocked=true;
         const probe=reconnect(list,prev,t);
@@ -350,7 +393,7 @@ export function controls(video,file){
       }
       if(match){
         pending=[];prev=match;
-        if(!anchors.length)targets.set(getFile(),[{...match,auto:true}]);
+        
       }
       skeleton=match?.body||{};
     }
@@ -375,7 +418,7 @@ export function controls(video,file){
       ctx.arc(...xy(hint),Math.min(w,h)*.08,0,2*Math.PI);ctx.stroke();ctx.restore();
       note.textContent='Bulatan putus-putus ialah anggaran posisi sahaja. Tiada ukuran sendi.';return
     }
-    note.textContent=Object.keys(skeleton).length<4?'Jejak terhenti. Jeda dan pilih semula perenang yang sama.':'Titik kuning menunjukkan anggaran kedudukan sendi. Semak pada video asal.';
+    note.textContent=Object.keys(skeleton).length<4?(prev?'Jejak terhenti. Pilih semula perenang yang sama jika perlu.':'Mainkan video untuk mengesan perenang secara automatik. Jika perlu, jeda dan pilih perenang.'):'Titik kuning menunjukkan anggaran kedudukan sendi. Semak pada video asal.';
   }
   function tick(){
     if(!active||!video.isConnected)return;
@@ -388,11 +431,11 @@ export function controls(video,file){
     toggle.textContent='Jejak badan';toggle.setAttribute('aria-pressed','false');note.textContent='';
   }
   toggle.onclick=async()=>{
-    if(active)return off();
+    tried=true;if(active)return off();
     if(!getFile()||video.srcObject){note.textContent='Pilih video atau hentikan rakaman dahulu.';return}
-    toggle.disabled=true;note.textContent='Memuatkan penjejak…';
+    const token=request;toggle.disabled=true;note.textContent='Memuatkan penjejak…';
     try{
-      [engine]=await Promise.all([model(),initCV()]);active=true;toggle.textContent='Matikan penjejak';
+      [engine]=await Promise.all([model(),initCV()]);if(request!==token||!video.isConnected)return;active=true;toggle.textContent='Matikan penjejak';
       toggle.setAttribute('aria-pressed','true');tick();
     }catch{off();note.textContent='Penjejak tidak dapat dimuatkan. Semak internet dan sokongan pelayar.'}
     finally{toggle.disabled=false}
@@ -402,11 +445,11 @@ export function controls(video,file){
     video.pause();video.currentTime=Math.max(0,Math.min(video.duration||Infinity,video.currentTime+delta));
   }
   back.onclick=()=>step(-.1);next.onclick=()=>step(.1);
-  video.addEventListener('playing',()=>{cancelAnimationFrame(raf);tick()});
+  video.addEventListener('playing',()=>{cancelAnimationFrame(raf);if(!tried&&!toggle.disabled&&getFile()&&!video.srcObject&&!panel.hidden)toggle.click();else tick()});
   video.addEventListener('seeked',draw);
-  video.addEventListener('loadeddata',draw);
-  video.addEventListener('emptied',off);
-  video.closest('dialog')?.addEventListener('close',()=>{off();video.pause()},{once:true});
+  video.addEventListener('loadeddata',()=>{if(!active&&!toggle.disabled&&getFile()&&!video.srcObject&&!panel.hidden&&video.isConnected&&video.getClientRects().length)toggle.click();else draw()});
+  video.addEventListener('emptied',()=>{off();tried=false});
+  video.closest('#review')?.addEventListener('close',()=>{off();video.pause()},{once:true});
   return {wrap,panel,off};
 }
 
