@@ -6,7 +6,7 @@ export function checkSeries(cycles,k,duration,ai=false){
   let unknown=0,pending=0,excluded=0;
   for(const row of cycles){
     if(ai&&!row.ai)continue;
-    if(ai&&row.conflict&&row.ai[k]==null){pending++;continue}
+    if((ai||row.proposed)&&row.conflict&&row.ai[k]==null){pending++;continue}
     if(!ai&&row.skip){excluded++;continue}
     if(!ai&&!row.review){pending++;continue}
     const values=ai?row.ai:row.review;
@@ -25,10 +25,13 @@ export function checkSeries(cycles,k,duration,ai=false){
   return {n,good,bad:n-good,unknown,pending,excluded,missing,level,score,
     percent:!ai&&n?(100*good/n).toLocaleString('ms-MY',{maximumFractionDigits:2})+'%':'—'};
 }
+export function activeRows(r,i){
+ return r.series[i].map(row=>r.fromAI&&row.ai&&!row.skip&&!row.review&&!row.draft?{...row,review:row.ai,proposed:true}:row);
+}
 export function applyReview(r){
  if(r.method!==10)return;
  for(let i=0;i<20;i++){
-   const seq=r.series[Math.floor(i/5)],k=i%5,c=r.criteria[i];
+   const seq=activeRows(r,Math.floor(i/5)),k=i%5,c=r.criteria[i];
    c.aiScore=checkSeries(seq,k,r.duration,true).score;
    c.score=checkSeries(seq,k,r.duration).score;
  }
@@ -47,11 +50,6 @@ export function mergeSeries(rows){
    last.note+=' / '+row.note;
  }
  return out;
-}
-export function comparison(r){
- let same=0,diff=0;
- for(const c of r.criteria)if(c.aiScore!=null&&c.score!=null){if(c.aiScore===c.score)same++;else diff++}
- return 'AI dan pensyarah · '+same+' sama · '+diff+' berbeza · '+(20-same-diff)+' belum boleh dibandingkan';
 }
 export function validSeries(r){
  if(r.method!==10)return r.method==null;

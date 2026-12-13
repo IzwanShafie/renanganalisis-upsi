@@ -1,14 +1,14 @@
-import {thirds,blank,checkSeries,applyReview,comparison} from './konsistensi.js';
+import {thirds,blank,checkSeries,applyReview,activeRows} from './konsistensi.js?v=112';
 import {rubric,names} from './rubric.js';
 const esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const val=x=>x??'—';
 const answer=x=>x===1?'Betul':x===0?'Salah':'Kabur';
 const stamp=t=>t.toFixed(3)+' s';
 const unit=['ayunan kaki','kayuhan tangan','kitaran nafas','kitaran kayuhan'];
-const stats=(r,i,k)=>checkSeries(r.series[i],k,r.duration);
+const stats=(r,i,k)=>checkSeries(activeRows(r,i),k,r.duration);
 function counts(a){return a.good+' betul · '+a.bad+' salah · '+a.unknown+' kabur · '+a.pending+' tertunggak · '+a.excluded+' diketepikan'}
 function evidence(r,i,k){
- const rows=r.series[i].filter(a=>!a.skip&&a.review&&a.review[k]!=null);
+ const rows=activeRows(r,i).filter(a=>!a.skip&&a.review&&a.review[k]!=null);
  if(!rows.length)return '';
  return '<details><summary>Cap masa betul dan salah</summary>'+rows.map(a=>'<button type="button" class="soft" data-watch="'+a.start+'">'+answer(a.review[k])+' · '+stamp(a.start)+'</button>').join(' ')+'</details>'
 }
@@ -18,7 +18,7 @@ function hint(a){
 export function breakdown(r,i){
  return rubric[names[i]].map((q,k)=>{
  const a=stats(r,i,k),c=r.criteria[i*5+k];
- return '<article class="criterion"><b>'+(k+1)+'. '+q+'</b><p>'+counts(a)+'</p><strong>'+a.percent+' · AI '+val(c.aiScore)+' / 1 · Pensyarah '+val(c.score)+' / 1</strong><p>'+hint(a)+'</p>'+evidence(r,i,k)+'</article>'
+ return '<article class="criterion"><b>'+(k+1)+'. '+q+'</b><p>'+counts(a)+'</p><strong>'+a.percent+' · Markah '+val(c.score)+' / 1</strong><p>'+hint(a)+'</p>'+evidence(r,i,k)+'</article>'
  }).join('')
 }
 export function ledger(r,i){
@@ -38,12 +38,12 @@ export function mount(r,i,refresh){
  for(const row of rows){
    const box=document.createElement('details');box.className='entry';
    const summary=document.createElement('summary');box.append(summary);
-   const title=()=>{summary.textContent=stamp(row.start)+' – '+stamp(row.end)+' · '+(row.skip?'Diketepikan':row.review?'Disemak':row.conflict?'Bertindih · Semak':'Perlu semakan')};
+   const title=()=>{summary.textContent=stamp(row.start)+' – '+stamp(row.end)+' · '+(row.skip?'Diketepikan':row.review?'Disemak':row.draft?'Sahkan perubahan':row.conflict?'Bertindih · Semak':row.ai?'Cadangan AI':'Perlu semakan')};
    title();
    const form=document.createElement('div');box.append(form);
    form.innerHTML='<p>'+esc(row.note)+'</p>'+(row.conflict?'<p>Selang bertindih dikira sekali. Jika ada lebih satu gerakan, ketepikan dan tambah selang berasingan.</p>':'')+
     (video?'<div class="actions">'+row.refs.map(t=>'<button type="button" class="soft" data-time="'+t+'">'+stamp(t)+'</button>').join('')+'</div>':'')+
-    rubric[names[i]].map((q,k)=>'<label>'+q+(row.ai?' <small>AI · '+answer(row.ai[k])+'</small>':'')+'<select aria-label="'+esc(q)+'"><option value="">Kabur / tiada bukti</option><option value="1">Betul</option><option value="0">Salah</option></select></label>').join('')+
+    rubric[names[i]].map((q,k)=>'<label>'+q+'<select aria-label="'+esc(q)+'"><option value="">Kabur / tiada bukti</option><option value="1">Betul</option><option value="0">Salah</option></select></label>').join('')+
     '<label>Catatan pensyarah<textarea>'+esc(row.comment)+'</textarea></label><div class="actions"><button type="button" data-ok>Sahkan pemerhatian</button><button type="button" class="soft" data-skip>'+(row.ai?'Ketepikan':'Buang selang')+'</button></div><p role="status"></p>';
    form.querySelectorAll('[data-time]').forEach(b=>b.onclick=()=>jump(+b.dataset.time));
    const selects=[...form.querySelectorAll('select')],note=form.querySelector('textarea');
@@ -85,13 +85,13 @@ export function mount(r,i,refresh){
 }
 export function auditReport(r){
  if(r.method!==10)return '';
- return '<h2>Semakan konsistensi</h2><p>'+comparison(r)+'</p><p>Ambang draf 80%. Peratusan merujuk gerakan jelas yang disemak dalam video. Turutan nilai mengikut lima kriteria setiap komponen.</p>'+r.series.map((rows,i)=>'<h3>'+names[i]+'</h3>'+breakdown(r,i)+rows.map(a=>'<p>'+stamp(a.start)+' – '+stamp(a.end)+' · '+(a.ai?'AI '+a.ai.map(answer).join(', '):'Manual')+' · '+(a.skip?'Diketepikan':a.review?'Pensyarah '+a.review.map(answer).join(', '):'Tertunggak')+' · '+esc(a.note)+' '+esc(a.comment)+'</p>').join('')).join('')
+ return '<h2>Semakan konsistensi</h2><p>Ambang draf 80%. Peratusan merujuk gerakan jelas yang disemak dalam video. Turutan nilai mengikut lima kriteria setiap komponen.</p>'+r.series.map((rows,i)=>'<h3>'+names[i]+'</h3>'+breakdown(r,i)+rows.map(a=>'<p>'+stamp(a.start)+' – '+stamp(a.end)+' · '+(a.skip?'Diketepikan':a.review?a.review.map(answer).join(', '):a.ai&&!a.draft?a.ai.map(answer).join(', '):'Tertunggak')+' · '+esc(a.note)+' '+esc(a.comment)+'</p>').join('')).join('')
 }
 export function csvAudit(r){
  if(r.method!==10)return Array(20).fill('');
  return r.criteria.map((c,j)=>{
    const a=stats(r,Math.floor(j/5),j%5);
-   return counts(a)+' | '+a.percent+' | '+hint(a)+' | AI '+val(c.aiScore)+' | Pensyarah '+val(c.score)
+   return counts(a)+' | '+a.percent+' | '+hint(a)+' | Markah '+val(c.score)
  })
 }
 export function quickMark(video){
