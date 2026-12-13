@@ -1,4 +1,5 @@
-import {initCV,colour,angles,labels,measure} from './ukuran.js?v=93';
+import {plan} from './bukti.js?v=94';
+import {initCV,colour,angles,labels,measure} from './ukuran.js?v=94';
 const links=[[0,11],[0,12],[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24],[23,25],[25,27],[27,31],[24,26],[26,28],[28,32]];
 const joints=new Set(links.flat());
 let modelPromise, lastTime=0;
@@ -170,7 +171,7 @@ export function findSeed(all,a){
   return null;
 }
 export function hasTarget(file){return targets.has(file)}
-export async function scan(file,notify){
+export async function scan(file,notify,cues=[]){
   const {Input,BlobSource,ALL_FORMATS,CanvasSink}=await import('./pose/mediabunny.min.mjs');
   const input=new Input({source:new BlobSource(file),formats:ALL_FORMATS});
   try{
@@ -181,18 +182,17 @@ export async function scan(file,notify){
     const width=await track.getDisplayWidth(), height=await track.getDisplayHeight();
     const ratio=Math.min(1,720/Math.max(width,height));
     const sink=new CanvasSink(track,{width:Math.round(width*ratio),height:Math.round(height*ratio),poolSize:2,fit:'contain'});
-    return await scanSource(file,notify,sink,width,height,duration);
+    return await scanSource(file,notify,sink,width,height,duration,false,cues);
   }finally{input.dispose()}
 }
-export async function scanSource(file,notify,sink,width,height,duration,sampled=false){
+export async function scanSource(file,notify,sink,width,height,duration,sampled=false,cues=[]){
     notify('Memuatkan penjejak badan…');
     const [engine,opencv]=await Promise.all([model(),initCV()]);
     engine.reset?.();
     const all=[], frames=[];
-    const count=Math.min(240,Math.max(2,Math.ceil(duration*10)));
+    const extraFrames=[];
+    let detected=0;
     const best=document.createElement('canvas');
-    let current=-1,quality=-1,time=0,detected=0;
-    let deg;function keep(){frames.push({time,data:jpeg(best),deg})}
     const anchors=targets.get(file)||[];
     for await(const frame of sink.canvases()){
       const t=Math.max(0,frame.timestamp);
@@ -217,6 +217,7 @@ export async function scanSource(file,notify,sink,width,height,duration,sampled=
     guide(all);
     for(const frame of all)delete frame.list;
     const motion=measure(all,width,height,opencv);
+    const {main,extra}=plan(all.filter(f=>Object.keys(f.skeleton).length),duration,cues,motion.strokes);
     scans.set(file,all);
     let index=0;
     for await(const frame of sink.canvases()){
@@ -226,19 +227,16 @@ export async function scanSource(file,notify,sink,width,height,duration,sampled=
       const visible=Object.keys(skeleton).length;
       if(!visible)continue;
       detected++;
-      const group=Math.min(count-1,Math.floor(t/duration*count));
-      if(group!==current){if(current>=0)keep();current=group;quality=-1}
-      const rank=visible-Math.abs(t*count/duration-group-.5);
-      if(rank>quality){
-        best.width=frame.canvas.width;best.height=frame.canvas.height;
-        best.getContext('2d').drawImage(frame.canvas,0,0);
-        mark(best,skeleton);deg=f.deg;
-        quality=rank;time=Number(t.toFixed(3));
-      }
+      if(!main.has(f)&&!extra.has(f))continue;
+      best.width=frame.canvas.width;best.height=frame.canvas.height;
+      best.getContext('2d').drawImage(frame.canvas,0,0);
+      mark(best,skeleton);
+      const batch=main.has(f)?frames:extraFrames;
+      batch.push({time:+t.toFixed(3),data:jpeg(best),deg:f.deg});
     }
-    if(current>=0)keep();
+    if(index!==all.length)throw lockError('Imbasan kedua tidak lengkap. Cuba semula.');
     if(frames.length<2)throw lockError('Jejak terlalu singkat. Pilih semula perenang yang sama pada bahagian lain video.');
-    return {frames,decoded:all.length,detected,motion,sampled};
+    return {frames,extraFrames,decoded:all.length,detected,motion,sampled};
 
 }
 export function controls(video,file){
