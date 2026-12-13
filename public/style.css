@@ -33,3 +33,9 @@
   .hero-swimmer { display: none; }
 }
 
+
+.trackView { position:relative; width:100%; background:#103848; border-radius:10px; overflow:hidden }
+.trackView video { display:block; object-fit:contain }
+.trackView canvas { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; pointer-events:none }
+button[aria-pressed=true] { color:white; background:#07548d }
+@media print { .trackView { display:none } }
