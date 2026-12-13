@@ -1,5 +1,5 @@
-import {plan} from './bukti.js?v=94';
-import {initCV,colour,angles,labels,measure} from './ukuran.js?v=94';
+import {plan} from './bukti.js?v=95';
+import {initCV,colour,angles,labels,measure} from './ukuran.js?v=95';
 const links=[[0,11],[0,12],[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24],[23,25],[25,27],[27,31],[24,26],[26,28],[28,32]];
 const joints=new Set(links.flat());
 let modelPromise, lastTime=0;
@@ -196,7 +196,7 @@ export async function scanSource(file,notify,sink,width,height,duration,sampled=
     const anchors=targets.get(file)||[];
     for await(const frame of sink.canvases()){
       const t=Math.max(0,frame.timestamp);
-      all.push({t,list:candidates(engine,frame.canvas),skeleton:{}});
+      all.push({t,list:frame.canvas?candidates(engine,frame.canvas):[],skeleton:{}});
       if(all.length%8===0){
         notify('Menjejak badan · '+Math.min(95,Math.floor(t/duration*95))+'% · '+all.length+' bingkai');
         await new Promise(done=>setTimeout(done,0));
@@ -223,6 +223,7 @@ export async function scanSource(file,notify,sink,width,height,duration,sampled=
     for await(const frame of sink.canvases()){
       const f=all[index++];
       if(!f||Math.abs(Math.max(0,frame.timestamp)-f.t)>.002)throw lockError('Bingkai tidak sepadan. Cuba video lain.');
+      if(!frame.canvas)continue;
       const {t,skeleton}=f;
       const visible=Object.keys(skeleton).length;
       if(!visible)continue;

@@ -1,6 +1,6 @@
-import {plan,combine} from './bukti.js?v=94';
-import {chart} from './ukuran.js?v=94';
-import {scan,controls,hasTarget,scanSource} from './gerakan.js?v=94';
+import {plan,combine} from './bukti.js?v=95';
+import {chart} from './ukuran.js?v=95';
+import {scan,controls,hasTarget,scanSource} from './gerakan.js?v=95';
 import {analisisLatar} from './analisis-latar.js';
 import {rubric,names,scores,empty} from './rubric.js';
 const $=id=>document.getElementById(id), esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),time=n=>Math.floor(n/60)+':'+String(Math.floor(n%60)).padStart(2,'0');
@@ -60,13 +60,21 @@ $('local').onclick=async()=>{
  busy=true;v.pause();buttons('idle');$('camera').disabled=$('upload').disabled=true;
  try{
    const result=await tracked();
-   r.motion=result.motion;r.sampled=result.sampled;
+   r.motion=result.motion;r.sampled=result.sampled;r.skipped=result.skipped||0;
    tell('Ukuran peranti tersedia untuk semakan.');review();
- }catch(e){review();tell((e.lock?e.message:'Imbasan gagal.')+' Video masih tersedia. Semak markah secara manual.')}
+ }catch(e){review();tell((e.lock?e.message:e.videoMessage||'Imbasan gagal.')+' Video masih tersedia. Semak markah secara manual.')}
  finally{busy=false;buttons('idle');$('camera').disabled=$('upload').disabled=false}
 };
 $('manual').onclick=()=>{if(ready())review()};
-function until(el,event,action){return new Promise((ok,fail)=>{const done=(good)=>{clearTimeout(timer);el.removeEventListener(event,yes);el.removeEventListener('error',no);good?ok():fail(Error('Bingkai tidak dapat dibaca.'))},yes=()=>done(true),no=()=>done(false),timer=setTimeout(no,10000);el.addEventListener(event,yes);el.addEventListener('error',no);action()})}
+function frameFailure(message){return Object.assign(Error(message),{videoMessage:message})}
+async function waitVideo(el,test,ms){
+ const end=performance.now()+ms;
+ while(!test()){
+   if(el.error)throw frameFailure('Pelayar gagal menyahkod video (kod '+el.error.code+'). Cuba salinan MP4/H.264.');
+   if(performance.now()>=end)throw frameFailure('Masa menunggu pemain video tamat. Kekalkan halaman ini di hadapan dan cuba semula.');
+   await new Promise(done=>setTimeout(done,20))
+ }
+}
 async function tracked(){
  try{return await scan(blob,tell,cues)}
  catch(e){
@@ -75,35 +83,75 @@ async function tracked(){
    return sample(true)
  }
 }
-async function sample(track=false){const el=document.createElement('video');el.muted=true;el.playsInline=true;try{await until(el,'loadeddata',()=>{el.src=url;el.load()});if(!Number.isFinite(el.duration)){await until(el,'seeked',()=>el.currentTime=1e8)}const duration=el.duration;if(!Number.isFinite(duration)||duration<=0)throw Error('Tempoh video tidak boleh dibaca.');const c=document.createElement('canvas');c.width=Math.min(720,el.videoWidth);c.height=Math.max(1,Math.round(c.width*el.videoHeight/el.videoWidth));const frames=[];const rows=Array.from({length:Math.max(2,Math.min(12000,Math.ceil(duration*16)))},(_,i)=>({t:(i+.5)*duration/Math.max(2,Math.min(12000,Math.ceil(duration*16)))}));
-const {main,extra}=plan(rows,duration,cues);
-const sequence=rows.filter(row=>main.has(row)||extra.has(row));
-const count=sequence.length,extraFrames=[];
-if(track){
-  const scale=Math.min(1,720/Math.max(el.videoWidth,el.videoHeight));
-  c.width=Math.round(el.videoWidth*scale);c.height=Math.round(el.videoHeight*scale);
-  const sink={async *canvases(){
-    for(let i=0;i<count;i++){
-      const timestamp=sequence[i].t;
-      await until(el,'seeked',()=>el.currentTime=timestamp);
-      c.getContext('2d').drawImage(el,0,0,c.width,c.height);
-      yield {timestamp,canvas:c};
-    }
-  }};
-  return await scanSource(blob,tell,sink,c.width,c.height,duration,true,cues)
+async function sample(track=false){
+ // Reuse the working decoder. Some phones suspend detached video elements.
+ const el=v,original=el.currentTime,controls=el.controls,muted=el.muted;
+ const c=document.createElement('canvas'),ctx=c.getContext('2d',{alpha:false});
+ const skipped=new Set();
+ el.pause();el.controls=false;el.muted=true;
+ try{
+   el.preload='auto';
+   await waitVideo(el,()=>el.readyState>=1&&el.videoWidth>0,18000);
+   if(!Number.isFinite(el.duration)){
+     el.currentTime=1e8;
+     await waitVideo(el,()=>Number.isFinite(el.duration)&&!el.seeking,14000)
+   }
+   const duration=el.duration;
+   if(!(duration>0))throw frameFailure('Tempoh video tidak tersedia. Buka semula video asal.');
+   const n=Math.max(2,Math.min(12000,Math.ceil(duration*16)));
+   const rows=Array.from({length:n},(_,i)=>({t:(i+.5)*duration/n}));
+   const {main,extra}=plan(rows,duration,cues);
+   const sequence=rows.filter(row=>main.has(row)||extra.has(row));
+   const count=sequence.length,frames=[],extraFrames=[];
+   const scale=Math.min(1,720/Math.max(el.videoWidth,el.videoHeight));
+   const w=Math.max(1,Math.round(el.videoWidth*scale)),h=Math.max(1,Math.round(el.videoHeight*scale));
+   let misses=0;
+   async function capture(t,i){
+     const msg='Bingkai '+(i+1)+'/'+count+' · '+t.toFixed(1)+' s';
+     for(let attempt=0;attempt<2;attempt++){
+       try{
+         tell((attempt?'Cuba semula · ':'')+msg);
+         if(el.seeking||Math.abs(el.currentTime-t)>.001||el.readyState<2)el.currentTime=t;
+         await waitVideo(el,()=>!el.seeking&&el.readyState>=2&&Math.abs(el.currentTime-t)<.035,attempt?6500:4500);
+         if(attempt)await new Promise(done=>setTimeout(done,100));
+         for(let k=0;k<9;k++){
+           const factor=(attempt?.75:1)*.8**k;
+           const width=Math.max(1,Math.round(w*factor)),height=Math.max(1,Math.round(h*factor));
+           if(c.width!==width)c.width=width;
+           if(c.height!==height)c.height=height;
+           ctx.drawImage(el,0,0,width,height);
+           if(track){misses=0;return true}
+           const data=c.toDataURL('image/jpeg',attempt?.7:.8).split(',')[1];
+           if(data?.startsWith('/9j/')&&data.length<=60000){misses=0;return data}
+         }
+       }catch(e){if(el.error)throw e}
+     }
+     skipped.add(i);
+     if(++misses>=4)throw frameFailure('Bacaan tersekat sekitar '+t.toFixed(1)+' s selepas beberapa percubaan. Mainkan bahagian ini dan cuba semula dengan halaman aktif.');
+     return null
+   }
+   const sink={async *canvases(){
+     for(let i=0;i<count;i++){
+       const timestamp=sequence[i].t;
+       const ok=!skipped.has(i)&&await capture(timestamp,i);
+       yield {timestamp,canvas:ok?c:null};
+     }
+   }};
+   if(track){
+     const result=await scanSource(blob,tell,sink,w,h,duration,true,cues);
+     return {...result,skipped:skipped.size}
+   }
+   for(let i=0;i<count;i++){
+     const t=sequence[i].t,data=await capture(t,i);
+     if(data)(main.has(sequence[i])?frames:extraFrames).push({time:+t.toFixed(3),data})
+   }
+   if(frames.length<2)throw frameFailure('Bingkai utama terlalu sedikit. Cuba salinan MP4/H.264 atau semak secara manual.');
+   return {frames,extraFrames,skipped:skipped.size}
+ }finally{
+   c.width=c.height=1;el.controls=controls;el.muted=muted;
+   if(Number.isFinite(original)&&!el.error)try{el.currentTime=original}catch{}
+ }
 }
-for(let i=0;i<count;i++){
-  tell('Membaca bingkai '+(i+1)+' daripada '+count+'…');
-  const t=sequence[i].t;await until(el,'seeked',()=>el.currentTime=t);let scale=Math.min(1,720/Math.max(el.videoWidth,el.videoHeight));
-let data;
-do {
-  c.width=Math.max(1,Math.round(el.videoWidth*scale));
-  c.height=Math.max(1,Math.round(el.videoHeight*scale));
-  c.getContext('2d').drawImage(el,0,0,c.width,c.height);
-  data=c.toDataURL('image/jpeg',.8).split(',')[1];
-  scale*=.8;
-}while(data.length>60000);
-(main.has(sequence[i])?frames:extraFrames).push({time:+t.toFixed(3),data})}return {frames,extraFrames}}finally{el.removeAttribute('src');el.load()}}
 $('analyse').onclick=()=>analyse(false);
 $('plainAI').onclick=()=>analyse(true);
 async function analyse(plain){if(busy||!ready())return;if(!$('consent').checked){tell('Pengesahan kebenaran rakaman diperlukan.');return}busy=true;buttons('idle');$('camera').disabled=$('upload').disabled=true;tell('Analisis sedang berjalan…');let stage='video';try{await status();if(!configured){review();tell('AI belum tersedia. Semak rubrik secara manual.');return}v.pause();
@@ -111,7 +159,7 @@ let result;
 let why='';
 if(!plain){
  try{result=await tracked()}
- catch(error){why=error.lock?error.message:'Penjejak gagal memproses rakaman.'}
+ catch(error){why=error.lock?error.message:error.videoMessage||'Penjejak gagal memproses rakaman.'}
 }
 if(!result){
  const ok=confirm((why?why+' ':'')+'Teruskan dengan AI tanpa jejak badan? Pilih OK hanya jika satu perenang sahaja kelihatan sepanjang rakaman dan anda membenarkan penghantaran sampel. Pilih Batal untuk membuka rubrik tanpa menghantar imej.');
@@ -119,6 +167,7 @@ if(!result){
  result={...await sample(),decoded:0,detected:0};
 }
 const {frames,decoded,detected}=result;
+if(!$('consent').checked){review();tell('Kebenaran ditarik balik. Tiada sampel dihantar.');return}
 stage='request';
 const {extraFrames=[]}=result;
 let a=await analisisLatar(frames,msg=>tell('Semakan utama · '+msg));
@@ -131,14 +180,15 @@ if(extraFrames.length>=2&&$('consent').checked){
    secondMessage='Semakan tambahan · '+secondCount+' imej · '+second.model;
  }catch(e){secondMessage='Semakan tambahan gagal. Keputusan pertama dikekalkan. '+e.message}
 }else secondMessage='Satu semakan sahaja. Tiada sampel tambahan yang mencukupi atau kebenaran telah ditarik balik.';
-Object.assign(r,{secondModel:null,secondFallback:false},a,{motion:result.motion,sampled:result.sampled,fromAI:true,stops:null,sampleCount:frames.length+secondCount,secondMessage,decoded,detected});
-tell('Cadangan AI tersedia untuk semakan.');review()}catch(e){const message=stage==='video'?'Bingkai video tidak dapat dibaca. Cuba video MP4/H.264 yang boleh dimainkan dalam pelayar ini.':e.message||'Sambungan terputus.';review();tell(message+' Video masih tersedia untuk semakan manual.')}finally{busy=false;buttons('idle');$('camera').disabled=$('upload').disabled=false}};
+Object.assign(r,{secondModel:null,secondFallback:false},a,{motion:result.motion,sampled:result.sampled,fromAI:true,stops:null,sampleCount:frames.length+secondCount,secondMessage,decoded,detected,skipped:result.skipped||0});
+tell('Cadangan AI tersedia untuk semakan.');review()}catch(e){const message=stage==='video'?(e.videoMessage||'Sampel video gagal disediakan. Cuba semula dengan halaman aktif.'):e.message||'Sambungan terputus.';review();tell(message+' Video masih tersedia untuk semakan manual.')}finally{busy=false;buttons('idle');$('camera').disabled=$('upload').disabled=false}};
 function selectScore(s){return [null,1,0].map(x=>'<option value="'+(x??'')+'" '+(x===s?'selected':'')+'>'+({null:'— Semak video',1:'1 — Konsisten',0:'0 — Tidak dipenuhi'}[x])+'</option>').join('')}
 function review(){v.pause();player.off();let k=0;const body=$('reviewBody');body.innerHTML='<p id="reviewMsg" role="status"></p><small>RUBRIK DRAF · SEMAKAN PENSYARAH</small><h2>'+esc(r.name)+'</h2><p>'+esc([r.matric,r.group,r.date,r.assessor,r.pool+' m'].join(' · '))+'</p><p class="tag">'+esc(r.status==='Disahkan'?'Disahkan':r.fromAI?'Cadangan AI — Belum Disahkan':'Penilaian manual — Belum Disahkan')+'</p>'+(url?'<video id="replay" controls playsinline src="'+esc(url)+'"></video><label>Kelajuan semakan<select id="speed"><option value="1">1×</option><option value="0.75">0.75×</option><option value="0.5">0.5×</option><option value="0.25">0.25×</option></select></label>'+(r.sampleCount?'<p>'+(r.decoded?(r.sampled?'Mod sampel dengan penjejak. ':'')+'Jejak sepadan pada '+esc(r.detected)+' daripada '+esc(r.decoded)+' bingkai yang diimbas. ':'Mod sampel tanpa jejak badan. ')+esc(r.sampleCount)+' imej dianalisis oleh Gemini.</p>':'')+'':'<p>Video tidak tersedia pada peranti ini.</p>')+'<p class="muted">1 jika konsisten, 0 jika jelas tidak dipenuhi. Tanda — bermaksud bukti perlu disemak dan tiada markah diberikan. Endurance dikira selepas semakan bilangan berhenti.</p><label>Status ujian<select id="reviewStatus"><option value="yes">Lengkap 50 meter</option><option value="no">Tidak tamat</option></select></label>'+names.map((n,i)=>'<details><summary>'+n+' · <span id="score'+i+'"></span></summary>'+(i===4?'<p>Satu tempoh rehat dikira sekali sehingga renangan disambung. Pusingan biasa dan sentuhan penamat dikecualikan.</p><p>Tanda pensyarah: '+(r.marks.map(time).join(', ')||'Tiada tanda')+'</p><p>Cadangan AI: '+(r.fromAI?((r.aiMarks||[]).map(time).join(', ')||'Tiada cadangan'):'Belum dianalisis')+'</p><label>Bilangan berhenti yang disemak<input type="number" min="0" step="1" id="stops" placeholder="Masukkan 0 jika tiada" value="'+esc(r.stops)+'"></label>':(i===2?'<p>Pernafasan satu sisi diterima.</p>':'')+rubric[n].map(label=>{const j=k++,x=r.criteria[j];return '<label>'+label+'<select data-score="'+j+'">'+selectScore(x.score)+'</select></label><label>Sebab atau pemerhatian<input data-reason="'+j+'" value="'+esc(x.reason)+'"></label>'+((x.times??(x.time!=null?[x.time]:[])).map(t=>'<button type="button" class="soft" data-jump="'+Number(t)+'">Lihat bukti · '+Number(t).toFixed(3)+' s</button>').join(''))}).join(''))+'<label>Komen teknik<textarea data-note="'+i+'">'+esc(r.notes[i])+'</textarea></label><label>Cadangan latihan atau pembetulan<textarea data-drill="'+i+'">'+esc(r.drills[i])+'</textarea></label></details>').join('')+'<label>Ringkasan prestasi<textarea id="summary">'+esc(r.summary)+'</textarea></label><h3 id="total"></h3><p role="status" id="feedback"></p><div class="actions"><button id="confirm">Sahkan dan Simpan</button><button id="draft" class="soft">Simpan draf</button><button id="close" class="soft">Tutup</button></div>';
 if($('speed')){
   controls($('replay'),blob);
   const host=document.createElement('section');
   $('speed').parentElement.after(host);
+  if(r.skipped){const note=document.createElement('p');note.textContent=r.skipped+' sampel tidak boleh dibaca dan dilangkau. Semak video asal.';host.before(note)}
   if(r.fromAI){
  const diag=document.createElement('p');
  const count=r.criteria.filter(c=>c.score!=null).length;
