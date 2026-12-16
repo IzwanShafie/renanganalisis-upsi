@@ -1,11 +1,11 @@
-import {thirds,blank,checkSeries,applyReview,activeRows} from './konsistensi.js?v=112';
+import {thirds,blank,checkSeries,applyReview,activeRows} from './konsistensi.js?v=114';
 import {rubric,names} from './rubric.js';
 const esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const val=x=>x??'—';
 const answer=x=>x===1?'Betul':x===0?'Salah':'Kabur';
 const stamp=t=>t.toFixed(3)+' s';
 const unit=['ayunan kaki','kayuhan tangan','kitaran nafas','kitaran kayuhan'];
-const stats=(r,i,k)=>checkSeries(activeRows(r,i),k,r.duration);
+const stats=(r,i,k)=>checkSeries(activeRows(r,i),k,r.duration,false,!!r.fromAI);
 function counts(a){return a.good+' betul · '+a.bad+' salah · '+a.unknown+' kabur · '+a.pending+' tertunggak · '+a.excluded+' diketepikan'}
 function evidence(r,i,k){
  const rows=activeRows(r,i).filter(a=>!a.skip&&a.review&&a.review[k]!=null);
@@ -13,7 +13,7 @@ function evidence(r,i,k){
  return '<details><summary>Cap masa betul dan salah</summary>'+rows.map(a=>'<button type="button" class="soft" data-watch="'+a.start+'">'+answer(a.review[k])+' · '+stamp(a.start)+'</button>').join(' ')+'</details>'
 }
 function hint(a){
- return a.level+(a.n<5?' · '+a.n+'/5 pemerhatian minimum':'')+(a.missing.length?' · Kurang bukti di '+a.missing.join(', '):'');
+ return a.level+(a.n<5?' · '+a.n+' pemerhatian jelas':'')+(a.missing.length?' · Tiada sampel jelas di bahagian '+a.missing.join(', '):'');
 }
 export function breakdown(r,i){
  return rubric[names[i]].map((q,k)=>{
@@ -85,7 +85,7 @@ export function mount(r,i,refresh){
 }
 export function auditReport(r){
  if(r.method!==10)return '';
- return '<h2>Semakan konsistensi</h2><p>Ambang draf 80%. Peratusan merujuk gerakan jelas yang disemak dalam video. Turutan nilai mengikut lima kriteria setiap komponen.</p>'+r.series.map((rows,i)=>'<h3>'+names[i]+'</h3>'+breakdown(r,i)+rows.map(a=>'<p>'+stamp(a.start)+' – '+stamp(a.end)+' · '+(a.skip?'Diketepikan':a.review?a.review.map(answer).join(', '):a.ai&&!a.draft?a.ai.map(answer).join(', '):'Tertunggak')+' · '+esc(a.note)+' '+esc(a.comment)+'</p>').join('')).join('')
+ return '<h2>Semakan konsistensi</h2><p>Ambang draf 80%. Peratusan merujuk gerakan jelas dalam sampel sahaja. Turutan nilai mengikut lima kriteria setiap komponen.</p>'+r.series.map((rows,i)=>'<h3>'+names[i]+'</h3>'+breakdown(r,i)+rows.map(a=>'<p>'+stamp(a.start)+' – '+stamp(a.end)+' · '+(a.skip?'Diketepikan':a.review?a.review.map(answer).join(', '):a.ai&&!a.draft?a.ai.map(answer).join(', '):'Tertunggak')+' · '+esc(a.note)+' '+esc(a.comment)+'</p>').join('')).join('')
 }
 export function csvAudit(r){
  if(r.method!==10)return Array(20).fill('');

@@ -1,7 +1,7 @@
 // A row is one cycle for one component. No frame, pose estimate or model score is a vote.
 export const thirds=['Awal','Tengah','Akhir'];
 export const blank=()=>[null,null,null,null,null];
-export function checkSeries(cycles,k,duration,ai=false){
+export function checkSeries(cycles,k,duration,ai=false,direct=false){
   const visible=[],zones=new Set();
   let unknown=0,pending=0,excluded=0;
   for(const row of cycles){
@@ -20,8 +20,8 @@ export function checkSeries(cycles,k,duration,ai=false){
   const missing=thirds.filter((_,i)=>!zones.has(i));
   const enough=n>=5&&!missing.length&&!pending;
   // If occluded cycles could move the result across the threshold, withhold it.
-  const score=!enough?null:5*good>=4*(n+unknown)?1:5*(good+unknown)<4*(n+unknown)?0:null;
-  const level=pending?'Semakan tertunggak':!enough?'Bukti terhad':score===null?'Bukti tidak muktamad':unknown?'Sederhana':'Kukuh';
+  const score=direct?(n?Number(5*good>=4*n):null):!enough?null:5*good>=4*(n+unknown)?1:5*(good+unknown)<4*(n+unknown)?0:null;
+  const level=direct&&n&&(!enough||unknown)?'Cadangan berdasarkan sampel terhad':pending?'Semakan tertunggak':!enough?'Bukti terhad':score===null?'Bukti tidak muktamad':unknown?'Sederhana':'Kukuh';
   return {n,good,bad:n-good,unknown,pending,excluded,missing,level,score,
     percent:!ai&&n?(100*good/n).toLocaleString('ms-MY',{maximumFractionDigits:2})+'%':'—'};
 }
@@ -32,8 +32,8 @@ export function applyReview(r){
  if(r.method!==10)return;
  for(let i=0;i<20;i++){
    const seq=activeRows(r,Math.floor(i/5)),k=i%5,c=r.criteria[i];
-   c.aiScore=checkSeries(seq,k,r.duration,true).score;
-   c.score=checkSeries(seq,k,r.duration).score;
+   c.aiScore=checkSeries(seq,k,r.duration,true,!!r.fromAI).score;
+   c.score=checkSeries(seq,k,r.duration,false,!!r.fromAI).score;
  }
 }
 export function overlap(a,b){return a.start<b.end&&b.start<a.end}

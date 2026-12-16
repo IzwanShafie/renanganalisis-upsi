@@ -34,6 +34,8 @@ export function combine(first,next){
  if(!first.series||!next.series)throw Error('Versi pelayan berbeza. Muat semula.');
  const series=first.series.map((list,i)=>mergeSeries([...list,...next.series[i]]));
  const join=k=>first[k].map((x,i)=>[...new Set([x,next[k][i]].filter(Boolean))].join('\n\n'));
- const aiMarks=[...new Set(first.aiMarks.concat(next.aiMarks))].sort((a,b)=>a-b);
- return {...first,series,notes:join('notes'),drills:join('drills'),aiMarks,summary:[...new Set([first.summary,next.summary].filter(Boolean))].join('\n\n'),secondModel:next.model,secondFallback:next.fallback}
+ // Never count one rest twice across passes. Prefer the complete primary assessment.
+ const selected=first.stopKnown?first:next.stopKnown?next:first;
+ const aiMarks=selected.aiMarks;
+ return {...first,series,stopKnown:selected.stopKnown===true,notes:join('notes'),drills:join('drills'),aiMarks,summary:[...new Set([first.summary,next.summary].filter(Boolean))].join('\n\n'),secondModel:next.model,secondFallback:next.fallback}
 }
